@@ -149,9 +149,24 @@ public class MinecraftLauncher {
             activity.runOnUiThread(() -> {
                 try {
                     if (!BuildConfig.SKIP_PLAY_STORE_CHECK && !PlayStoreValidator.isMinecraftFromPlayStore(activity)) {
-                        Log.w(TAG, "Launch denied: Minecraft is not verified as Play Store install");
-                        PlayStoreValidationDialog.showNotFromPlayStoreDialog(activity);
-                        notifyLaunchFailed(callback, new SecurityException("Minecraft is not verified as Play Store install"));
+                        Log.w(TAG, "Minecraft is not verified as Play Store install; awaiting user choice");
+                        PlayStoreValidationDialog.showNotFromPlayStoreDialog(
+                                activity,
+                                () -> {
+                                    try {
+                                        Log.i(TAG, "User chose one-time Play Store check bypass");
+                                        launchMinecraftActivity(sourceIntent, version, false);
+                                        notifyLaunchStarted(callback);
+                                    } catch (Exception e) {
+                                        LauncherBackgroundController.launchFailed(activity);
+                                        Log.e(TAG, "Launch failed after one-time bypass: " + e.getMessage(), e);
+                                        showLaunchErrorOnUi("Launch failed: " + e.getMessage());
+                                        notifyLaunchFailed(callback, e);
+                                    }
+                                },
+                                () -> notifyLaunchFailed(callback,
+                                        new SecurityException("Minecraft is not verified as Play Store install"))
+                        );
                         return;
                     }
                     launchMinecraftActivity(sourceIntent, version, false);

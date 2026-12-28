@@ -68,6 +68,7 @@
     <!-- Permissions -->
     <string name="grant_permission">منح الإذن</string>
     <string name="cancel">إلغاء</string>
+    <string name="minecraft_playstore_skip_once">دخول مؤقت</string>
 
     <!-- Feedback -->
     <string name="files_processed">تمت معالجة %d من ملفات المودات بنجاح</string>

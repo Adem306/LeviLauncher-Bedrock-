@@ -9,14 +9,20 @@ import org.levimc.launcher.R;
 
 public class PlayStoreValidationDialog {
     private static final String MINECRAFT_PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.mojang.minecraftpe";
-    public static void showNotFromPlayStoreDialog(Context context) {
+    public static void showNotFromPlayStoreDialog(Context context, Runnable onEnter, Runnable onCancel) {
         new CustomAlertDialog(context)
                 .setTitleText(context.getString(R.string.minecraft_playstore_required_title))
                 .setMessage(context.getString(R.string.minecraft_playstore_required_message))
                 .setPositiveButton(context.getString(R.string.buy_minecraft), v -> {
                     openPlayStore(context);
+                    if (onCancel != null) onCancel.run();
                 })
-                .setNegativeButton(context.getString(R.string.cancel), null)
+                .setNegativeButton(context.getString(R.string.cancel), v -> {
+                    if (onCancel != null) onCancel.run();
+                })
+                .setNeutralButton(context.getString(R.string.minecraft_playstore_skip_once), v -> {
+                    if (onEnter != null) onEnter.run();
+                })
                 .show();
     }
 
@@ -24,7 +30,7 @@ public class PlayStoreValidationDialog {
         new CustomAlertDialog(context)
                 .setTitleText(context.getString(R.string.minecraft_not_installed_title))
                 .setMessage(context.getString(R.string.minecraft_not_installed_message))
-                .setPositiveButton(context.getString(R.string.install_minecraft), v -> {
+.setPositiveButton(context.getString(R.string.install_minecraft), v -> {
                     openPlayStore(context);
                 })
                 .setNegativeButton(context.getString(R.string.cancel), null)
