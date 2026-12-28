@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import org.json.JSONObject
 import org.levimc.launcher.core.minecraft.LauncherApplication
 import androidx.core.content.edit
@@ -11,62 +12,96 @@ import android.widget.Toast
 import android.view.Gravity
 import org.levimc.launcher.R
 import androidx.annotation.Keep
+import java.io.File
 
 @Keep
 object NativeBridgeHelper {
+    private const val TAG = "NativeBridgeHelper"
+
     @Volatile
     private var gxcoreLoaded = false
+
+    @Volatile
+    private var gxcoreLoadError: String? = null
 
     @JvmStatic
     fun getAppContext(): Context {
         return LauncherApplication.context
     }
 
+    /**
+     * Load gxcore through the normal Android linker lookup first, then try its
+     * absolute path in the app's native library directory. Keep the real linker
+     * error so NativeImageGuard can report why loading failed instead of hiding it.
+     */
     @JvmStatic
     fun ensureGxCoreLoaded(): Boolean {
-        if (gxcoreLoaded) {
-            return true
-        }
+        if (gxcoreLoaded) return true
+
         return synchronized(this) {
             if (gxcoreLoaded) {
                 true
             } else {
+                val context = getAppContext().applicationContext
+                val libraryFile = File(
+                    context.applicationInfo.nativeLibraryDir,
+                    System.mapLibraryName("gxcore")
+                )
+
                 try {
                     System.loadLibrary("gxcore")
                     gxcoreLoaded = true
+                    gxcoreLoadError = null
                     true
-                } catch (_: Throwable) {
-                    false
+                } catch (loadLibraryError: Throwable) {
+                    try {
+                        if (!libraryFile.isFile || libraryFile.length() <= 0L) {
+                            throw UnsatisfiedLinkError(
+                                "${libraryFile.absolutePath} is missing or empty; " +
+                                    "System.loadLibrary failed: ${loadLibraryError.message}"
+                            ).also { it.addSuppressed(loadLibraryError) }
+                        }
+
+                        System.load(libraryFile.absolutePath)
+                        gxcoreLoaded = true
+                        gxcoreLoadError = null
+                        Log.i(TAG, "Loaded gxcore using absolute path: ${libraryFile.absolutePath}")
+                        true
+                    } catch (absoluteLoadError: Throwable) {
+                        absoluteLoadError.addSuppressed(loadLibraryError)
+                        gxcoreLoadError = absoluteLoadError.toString() +
+                            (absoluteLoadError.suppressed.firstOrNull()?.let { "; initial load: $it" } ?: "")
+                        Log.e(TAG, "Unable to load gxcore from ${libraryFile.absolutePath}", absoluteLoadError)
+                        false
+                    }
                 }
             }
         }
     }
 
     @JvmStatic
+    fun getGxCoreLoadError(): String = gxcoreLoadError ?: "No additional gxcore loader details"
+
+    @JvmStatic
     fun scanImage(inputPath: String): Boolean {
-        if (!ensureGxCoreLoaded()) {
-            return false
-        }
+        if (!ensureGxCoreLoaded()) return false
         return nativeScanImage(inputPath)
     }
 
     @JvmStatic
     fun rewriteImage(inputPath: String, outputPath: String): Boolean {
-        if (!ensureGxCoreLoaded()) {
-            return false
-        }
+        if (!ensureGxCoreLoaded()) return false
         return nativeRewriteImage(inputPath, outputPath)
     }
 
     @JvmStatic
     fun bootstrapGxCore(): Boolean {
-        if (!ensureGxCoreLoaded()) {
-            return false
-        }
+        if (!ensureGxCoreLoaded()) return false
         return try {
             nativeBootstrapGxCore()
             true
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            Log.e(TAG, "gxcore bootstrap failed", error)
             false
         }
     }
@@ -74,7 +109,7 @@ object NativeBridgeHelper {
     @JvmStatic
     fun loadMinecraftRuntime(libraryPath: String, telemetryPath: String?) {
         if (!ensureGxCoreLoaded()) {
-            throw UnsatisfiedLinkError("Failed to load gxcore for the Minecraft runtime")
+            throw UnsatisfiedLinkError("Failed to load gxcore for the Minecraft runtime: ${getGxCoreLoadError()}")
         }
         nativeLoadMinecraftRuntime(libraryPath, telemetryPath)?.let { error ->
             throw UnsatisfiedLinkError(error)
@@ -125,8 +160,7 @@ object NativeBridgeHelper {
         return try {
             val json = getString("feature_settings", "settings_json", null)
             if (!json.isNullOrEmpty()) {
-                val obj = JSONObject(json)
-                obj.optBoolean("launcherManagedMcLoginEnabled", false)
+                JSONObject(json).optBoolean("launcherManagedMcLoginEnabled", false)
             } else {
                 false
             }

@@ -17,10 +17,7 @@ public final class NativeImageGuard {
     }
 
     public static boolean shouldProcess(File soFile) {
-        if (soFile == null || !soFile.isFile() || soFile.length() == 0) {
-            return false;
-        }
-
+        if (soFile == null || !soFile.isFile() || soFile.length() == 0) return false;
         String path = soFile.getAbsolutePath();
         FileState state = FileState.from(soFile);
         FileState cached = CLEAN_FILES.get(path);
@@ -28,7 +25,6 @@ public final class NativeImageGuard {
             CLEAN_FILES.put(path, state);
             return false;
         }
-
         return scan(soFile);
     }
 
@@ -51,7 +47,7 @@ public final class NativeImageGuard {
             throw new IOException("Native library is empty: " + output.getName());
         }
         if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
-            throw new IOException("Failed to load native image preparation");
+            throw new IOException("Failed to load native image preparation: " + NativeBridgeHelper.getGxCoreLoadError());
         }
         if (!NativeBridgeHelper.rewriteImage(stagedFile.getAbsolutePath(), stagedFile.getAbsolutePath())) {
             throw new IOException("Failed to prepare native library: " + output.getName());
@@ -72,12 +68,8 @@ public final class NativeImageGuard {
     }
 
     private static boolean process(File soFile, boolean ignoreMarker) {
-        if (soFile == null || !soFile.isFile() || soFile.length() == 0) {
-            return false;
-        }
-        if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
-            return false;
-        }
+        if (soFile == null || !soFile.isFile() || soFile.length() == 0) return false;
+        if (!NativeBridgeHelper.ensureGxCoreLoaded()) return false;
         try {
             String path = soFile.getAbsolutePath();
             if (ignoreMarker) {
@@ -98,12 +90,10 @@ public final class NativeImageGuard {
             if (tempFile.exists() && !tempFile.delete()) {
                 throw new IOException("Failed to delete stale temp file: " + tempFile.getAbsolutePath());
             }
-
             if (!NativeBridgeHelper.rewriteImage(inputPath(soFile.getAbsolutePath()), tempFile.getAbsolutePath())) {
                 tempFile.delete();
                 return false;
             }
-
             Files.move(tempFile.toPath(), soFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             soFile.setReadable(true, true);
             soFile.setReadOnly();
@@ -117,16 +107,10 @@ public final class NativeImageGuard {
     }
 
     public static int processDirectory(File dir) {
-        if (dir == null || !dir.exists()) {
-            return 0;
-        }
-
+        if (dir == null || !dir.exists()) return 0;
         int count = 0;
         File[] files = dir.listFiles();
-        if (files == null) {
-            return 0;
-        }
-
+        if (files == null) return 0;
         for (File file : files) {
             if (file.isDirectory()) {
                 count += processDirectory(file);
@@ -138,9 +122,7 @@ public final class NativeImageGuard {
     }
 
     private static boolean scan(File soFile) {
-        if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
-            return false;
-        }
+        if (!NativeBridgeHelper.ensureGxCoreLoaded()) return false;
         return NativeBridgeHelper.scanImage(inputPath(soFile.getAbsolutePath()));
     }
 
@@ -152,14 +134,10 @@ public final class NativeImageGuard {
 
     private static FileState readCleanMarker(File file) {
         File marker = cleanMarker(file);
-        if (!marker.isFile()) {
-            return null;
-        }
+        if (!marker.isFile()) return null;
         try {
             String[] parts = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim().split(":");
-            if (parts.length != 3 || !TOKEN.equals(parts[0])) {
-                return null;
-            }
+            if (parts.length != 3 || !TOKEN.equals(parts[0])) return null;
             return new FileState(Long.parseLong(parts[1]), Long.parseLong(parts[2]));
         } catch (Exception ignored) {
             return null;
@@ -172,9 +150,7 @@ public final class NativeImageGuard {
         try {
             File marker = cleanMarker(file);
             File parent = marker.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs()) {
-                return;
-            }
+            if (parent != null && !parent.exists() && !parent.mkdirs()) return;
             String data = TOKEN + ":" + state.length + ":" + state.lastModified;
             Files.write(marker.toPath(), data.getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
@@ -184,9 +160,7 @@ public final class NativeImageGuard {
     private static void clearCleanMarker(File file) {
         try {
             File marker = cleanMarker(file);
-            if (marker.exists()) {
-                marker.delete();
-            }
+            if (marker.exists()) marker.delete();
         } catch (Exception ignored) {
         }
     }
@@ -210,9 +184,7 @@ public final class NativeImageGuard {
 
         @Override
         public boolean equals(Object obj) {
-            if (!(obj instanceof FileState)) {
-                return false;
-            }
+            if (!(obj instanceof FileState)) return false;
             FileState other = (FileState) obj;
             return length == other.length && lastModified == other.lastModified;
         }
