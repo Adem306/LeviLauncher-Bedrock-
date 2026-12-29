@@ -379,14 +379,16 @@ final class PojavControlOverlay extends ViewGroup {
         }
         for (RuntimeButton button : buttons) {
             boolean specialToggle = button.data.keycodes[0] == ControlData.SPECIALBTN_TOGGLECTRL;
-            boolean visible = specialToggle || (controlsVisible && button.isVisibleForMode(menu));
+            // Temporary diagnostic mode: show every configured button in both game and menu screens.
+            boolean visible = specialToggle || controlsVisible;
             DrawerPlacement placement = drawerPlacements.get(button);
             if (placement != null) visible &= placement.runtime.open;
             if (!visible && button.getVisibility() == VISIBLE) button.release();
             button.setVisibility(visible ? VISIBLE : GONE);
         }
         for (RuntimeJoystick joystick : joysticks) {
-            boolean visible = controlsVisible && joystick.isVisibleForMode(menu);
+            // Temporary diagnostic mode: show every configured joystick in both game and menu screens.
+            boolean visible = controlsVisible;
             if (!visible && joystick.getVisibility() == VISIBLE) joystick.release();
             joystick.setVisibility(visible ? VISIBLE : GONE);
         }

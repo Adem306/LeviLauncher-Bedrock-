@@ -43,7 +43,9 @@ public final class PojavControls {
     }
 
     private static void updateInputState() {
-        boolean active = overlay != null && overlay.isAttachedToWindow() && hudVisible && worldAvailable &&
+        // Temporary diagnostic mode: keep Pojav controls available on every game screen.
+        // Screen/HUD filtering can be restored later once the visibility issue is resolved.
+        boolean active = overlay != null && overlay.isAttachedToWindow() &&
                 activityActive && (editor == null || !editor.isAttachedToWindow());
         if (active == inputActive) {
             if (overlay != null) overlay.setVisibility(active ? View.VISIBLE : View.GONE);
