@@ -388,6 +388,11 @@ public class InbuiltOverlayManager {
             case ModIds.POJAV_CONTROLS:
                 if (activity instanceof PojavControlsHost && PojavControlsMod.initialize()) {
                     PojavControls.setEnabled(activity, (PojavControlsHost) activity, true);
+                    android.util.Log.i("PojavDiag", "overlay attached=" + PojavControls.isEnabled());
+                } else {
+                    android.util.Log.e("PojavDiag", "not attached: host=" + (activity instanceof PojavControlsHost));
+                    android.widget.Toast.makeText(activity, "Pojav Controls failed to start (log: PojavDiag)",
+                            android.widget.Toast.LENGTH_LONG).show();
                 }
                 break;
         }
