@@ -54,38 +54,39 @@ object NativeBridgeHelper {
                         )
                     }
 
-                    // This helper has no C++ runtime dependency of its own.
+                    // The C-only helper promotes an already-loaded local libc++
+                    // into the global linker group, then verifies RTLD_DEFAULT.
                     System.loadLibrary("cxxglobal")
                     nativePromoteCxxRuntime(cxxSharedFile.absolutePath)?.let { error ->
-                        throw UnsatisfiedLinkError("Failed to expose libc++_shared globally: $error")
+                        throw UnsatisfiedLinkError("libc++ global visibility check failed: $error")
                     }
+                    Log.i(TAG, "libc++_shared is visible globally; loading gxcore")
 
-                    System.loadLibrary("gxcore")
-                    gxcoreLoaded = true
-                    gxcoreLoadError = null
-                    Log.i(TAG, "Loaded gxcore after globally exposing libc++_shared")
-                    true
-                } catch (error: Throwable) {
-                    gxcoreLoadError = error.toString()
                     try {
-                        // Preserve the same global C++ runtime setup for the absolute-path fallback.
+                        System.loadLibrary("gxcore")
+                    } catch (loadLibraryError: Throwable) {
                         if (!libraryFile.isFile || libraryFile.length() <= 0L) {
                             throw UnsatisfiedLinkError(
-                                "${libraryFile.absolutePath} is missing or empty: ${error.message}"
-                            ).also { it.addSuppressed(error) }
+                                "${libraryFile.absolutePath} is missing or empty: ${loadLibraryError.message}"
+                            ).also { it.addSuppressed(loadLibraryError) }
                         }
-                        System.load(libraryFile.absolutePath)
-                        gxcoreLoaded = true
-                        gxcoreLoadError = null
-                        Log.i(TAG, "Loaded gxcore using absolute path: ${libraryFile.absolutePath}")
-                        true
-                    } catch (absoluteError: Throwable) {
-                        absoluteError.addSuppressed(error)
-                        gxcoreLoadError = absoluteError.toString() +
-                            (absoluteError.suppressed.firstOrNull()?.let { "; initial load: $it" } ?: "")
-                        Log.e(TAG, "Unable to load gxcore from ${libraryFile.absolutePath}", absoluteError)
-                        false
+                        try {
+                            System.load(libraryFile.absolutePath)
+                        } catch (absoluteLoadError: Throwable) {
+                            absoluteLoadError.addSuppressed(loadLibraryError)
+                            throw absoluteLoadError
+                        }
                     }
+
+                    gxcoreLoaded = true
+                    gxcoreLoadError = null
+                    Log.i(TAG, "Loaded gxcore after libc++ global visibility check")
+                    true
+                } catch (error: Throwable) {
+                    gxcoreLoadError = error.toString() +
+                        (error.suppressed.firstOrNull()?.let { "; suppressed: $it" } ?: "")
+                    Log.e(TAG, "Unable to prepare libc++_shared / gxcore", error)
+                    false
                 }
             }
         }
