@@ -114,7 +114,11 @@ public abstract class BaseOverlayButton {
     }
 
     protected boolean attachInsideActivityWindow() {
-        return true;
+        // Keep button overlays in their own application-panel window, just like
+        // the FPS overlay. The activity content view can be narrower than the
+        // actual game display (especially in landscape/immersive mode), which
+        // clamps fallback FrameLayout buttons to x=0 and makes them move only Y.
+        return false;
     }
 
     public void show(int startX, int startY) {
@@ -153,11 +157,10 @@ public abstract class BaseOverlayButton {
                 WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                    | WindowManager.LayoutParams.FLAG_SPLIT_TOUCH
                     | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
             );
-            wmParams.gravity = Gravity.TOP | Gravity.START;
+            wmParams.gravity = Gravity.TOP | Gravity.LEFT;
             OverlayBounds.Position position = OverlayBounds.clampPosition(
                 activity, startX, startY, buttonWidth, buttonHeight);
             wmParams.x = position.x;
@@ -301,26 +304,6 @@ public abstract class BaseOverlayButton {
         notifyOverlayGeometryChanged();
     }
 
-    /**
-     * Drag bounds for editor mode. Use the actual display dimensions rather than
-     * the content view dimensions: some Minecraft surfaces report a narrow content
-     * width while overlay windows span the full landscape display.
-     */
-    private OverlayBounds.Position clampEditorDragPosition(int x, int y) {
-        android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
-        activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-        int width = overlayView != null ? overlayView.getWidth() : getButtonWidthPx();
-        int height = overlayView != null ? overlayView.getHeight() : getButtonHeightPx();
-        if (width <= 0) width = getButtonWidthPx();
-        if (height <= 0) height = getButtonHeightPx();
-        int maxX = Math.max(0, metrics.widthPixels - width);
-        int maxY = Math.max(0, metrics.heightPixels - height);
-        return new OverlayBounds.Position(
-                Math.max(0, Math.min(x, maxX)),
-                Math.max(0, Math.min(y, maxY))
-        );
-    }
-
     private boolean handleTouch(View v, MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -351,8 +334,8 @@ public abstract class BaseOverlayButton {
                     }
                 }
                 if (isDragging && isHudEditorMode && windowManager != null && overlayView != null) {
-                    OverlayBounds.Position position = clampEditorDragPosition(
-                        (int) (initialX + dx), (int) (initialY + dy));
+                    OverlayBounds.Position position = OverlayBounds.clampPosition(
+                        activity, overlayView, (int) (initialX + dx), (int) (initialY + dy));
                     wmParams.x = position.x;
                     wmParams.y = position.y;
                     windowManager.updateViewLayout(overlayView, wmParams);
@@ -425,8 +408,8 @@ public abstract class BaseOverlayButton {
                     }
                 }
                 if (isDragging && isHudEditorMode) {
-                    OverlayBounds.Position position = clampEditorDragPosition(
-                        (int) (initialX + dx), (int) (initialY + dy));
+                    OverlayBounds.Position position = OverlayBounds.clampPosition(
+                        activity, overlayView, (int) (initialX + dx), (int) (initialY + dy));
                     params.leftMargin = position.x;
                     params.topMargin = position.y;
                     overlayView.setLayoutParams(params);
