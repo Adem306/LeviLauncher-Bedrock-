@@ -391,11 +391,57 @@ public class InbuiltOverlayManager {
                     android.util.Log.i("PojavDiag", "overlay attached=" + PojavControls.isEnabled());
                 } else {
                     android.util.Log.e("PojavDiag", "not attached: host=" + (activity instanceof PojavControlsHost));
-                    android.widget.Toast.makeText(activity, "Pojav Controls failed to start (log: PojavDiag)",
-                            android.widget.Toast.LENGTH_LONG).show();
+                    showPojavDiagnostics();
                 }
                 break;
         }
+    }
+
+    // Temporary diagnostics: shows why Pojav Controls did not start.
+    private void showPojavDiagnostics() {
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder();
+            report.append("host=").append(activity instanceof PojavControlsHost)
+                    .append("\nlibraryLoaded=").append(org.levimc.launcher.core.mods.inbuilt.nativemod.InbuiltModsNative.isLoaded())
+                    .append("\nloadError=").append(org.levimc.launcher.core.mods.inbuilt.nativemod.InbuiltModsNative.loadError)
+                    .append("\n\n");
+            java.util.ArrayDeque<String> lines = new java.util.ArrayDeque<>();
+            try {
+                Process process = new ProcessBuilder("logcat", "-d", "-v", "brief",
+                        "--pid", String.valueOf(android.os.Process.myPid()))
+                        .redirectErrorStream(true).start();
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(process.getInputStream()))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        String lower = line.toLowerCase(java.util.Locale.ROOT);
+                        if (lower.contains("pojav") || lower.contains("mismatch") || lower.contains("signature")
+                                || lower.contains("inbuilt") || lower.contains("preloader")) {
+                            if (lines.size() >= 40) lines.pollFirst();
+                            lines.addLast(line);
+                        }
+                    }
+                }
+            } catch (Exception error) {
+                report.append("logcat error: ").append(error).append('\n');
+            }
+            report.append("matching log lines: ").append(lines.size()).append('\n');
+            for (String line : lines) report.append(line).append('\n');
+            String text = report.toString();
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                new android.app.AlertDialog.Builder(activity)
+                        .setTitle("Pojav diagnostics")
+                        .setMessage(text)
+                        .setPositiveButton("Copy", (dialog, which) -> {
+                            android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                                    activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("PojavDiag", text));
+                        })
+                        .setNegativeButton("Close", null)
+                        .show();
+            });
+        }, "PojavDiag").start();
     }
 
     private void hideModOverlay(String modId) {
