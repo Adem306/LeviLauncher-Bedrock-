@@ -9,7 +9,8 @@ public class InbuiltModsNative {
             System.loadLibrary("inbuiltmods");
             libraryLoaded = true;
             return true;
-        } catch (UnsatisfiedLinkError ignored) {
+        } catch (UnsatisfiedLinkError error) {
+            android.util.Log.e("PojavDiag", "loadLibrary(inbuiltmods) failed", error);
             return false;
         }
     }

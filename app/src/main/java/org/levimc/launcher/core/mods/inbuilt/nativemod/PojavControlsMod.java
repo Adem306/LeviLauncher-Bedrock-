@@ -7,11 +7,14 @@ public final class PojavControlsMod {
     private PojavControlsMod() {}
 
     public static synchronized boolean initialize() {
+        android.util.Log.i("PojavDiag", "initialize: initialized=" + initialized + " attempted=" + initAttempted);
         if (initialized) return true;
         if (initAttempted) return false;
         initAttempted = true;
         if (!InbuiltModsNative.loadLibrary()) return false;
+        android.util.Log.i("PojavDiag", "library loaded, calling nativeInit");
         initialized = nativeInit();
+        android.util.Log.i("PojavDiag", "nativeInit returned " + initialized);
         return initialized;
     }
 
