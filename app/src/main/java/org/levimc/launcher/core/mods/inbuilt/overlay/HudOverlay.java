@@ -375,12 +375,16 @@ public class HudOverlay extends View {
             }
             case android.view.MotionEvent.ACTION_MOVE:
                 if (draggingModule != null) {
-                    float newX = clamp(event.getX() - dragOffsetX, 0f, Math.max(0f, getWidth() - draggingWidth));
-                    float newY = clamp(event.getY() - dragOffsetY, 0f, Math.max(0f, getHeight() - draggingHeight));
+                    // Keep a small grab area visible instead of locking wide HUD elements
+                    // to the edge when their reported bounds exceed the overlay size.
+                    float newX = clampDragCoordinate(
+                            event.getX() - dragOffsetX, getWidth(), draggingWidth);
+                    float newY = clampDragCoordinate(
+                            event.getY() - dragOffsetY, getHeight(), draggingHeight);
                     if (draggingHudElement != null) {
                         SnapPosition snapped = snapHudElement(draggingHudElement, newX, newY);
-                        newX = clamp(snapped.x, 0f, Math.max(0f, getWidth() - draggingWidth));
-                        newY = clamp(snapped.y, 0f, Math.max(0f, getHeight() - draggingHeight));
+                        newX = clampDragCoordinate(snapped.x, getWidth(), draggingWidth);
+                        newY = clampDragCoordinate(snapped.y, getHeight(), draggingHeight);
                         draggingHudElement.x = newX;
                         draggingHudElement.y = newY;
                         ExternalModBridge.setExternalModConfig(draggingModule, draggingHudElement.positionKeyX, String.valueOf(newX));
@@ -621,6 +625,21 @@ public class HudOverlay extends View {
 
     private float clamp(float value, float min, float max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    /**
+     * Allows oversized HUD elements to move across the whole screen while
+     * keeping a small portion visible and available for the next drag.
+     */
+    private float clampDragCoordinate(float value, int viewportSize, float elementSize) {
+        if (viewportSize <= 0) return value;
+        float minVisible = Math.min(
+                Math.max(1f, 48f * getResources().getDisplayMetrics().density),
+                Math.max(1f, elementSize));
+        float min = minVisible - Math.max(1f, elementSize);
+        float max = viewportSize - minVisible;
+        if (max < min) max = min;
+        return clamp(value, min, max);
     }
 
     private static final class ModuleBounds {
