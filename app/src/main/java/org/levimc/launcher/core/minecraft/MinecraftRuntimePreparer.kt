@@ -302,6 +302,8 @@ object MinecraftRuntimePreparer {
         val initializeBundledSdk = gameManager.shouldLoadMallocRedirect()
         val hasTelemetryLibrary = gameManager.hasBundledTelemetryLibrary()
         val loadHttpClient = shouldLoadHttpClient(version)
+        val useLibraryBundle = usesNativeLibraryBundle(version)
+
         if (loadHttpClient) {
             if (initializeBundledSdk) {
                 trace.mark("Native dependency reused", "libc++_shared.so linked with Minecraft")
@@ -311,16 +313,20 @@ object MinecraftRuntimePreparer {
             loadLibrary(gameManager, "HttpClient.Android", 52, true, listener, trace)
         }
 
-        if (initializeBundledSdk) {
-            loadLibrary(gameManager, "PlayFabMultiplayer", 53, true, listener, trace)
+        if (useLibraryBundle) {
+            // These libraries are dependencies of the Minecraft native library on newer versions.
+            // Load them first, then exclude them from loadAllLibraries to avoid a second load.
+            val preloadPlayFab = shouldLoadPlayFab(version)
+            if (preloadPlayFab) {
+                loadLibrary(gameManager, "PlayFabMultiplayer", 53, true, listener, trace)
+            }
             if (hasTelemetryLibrary) {
                 loadLibrary(gameManager, "maesdk", 54, true, listener, trace)
             }
-        }
 
-        if (usesNativeLibraryBundle(version)) {
             val excludeLibs = HashSet<String>()
             val excludeReasons = HashMap<String, String>()
+
             if (loadHttpClient) {
                 excludeLibs.add("c++_shared")
                 excludeReasons["c++_shared"] = if (initializeBundledSdk) {
@@ -328,27 +334,30 @@ object MinecraftRuntimePreparer {
                 } else {
                     "already loaded before the bundle"
                 }
-            }
-            if (loadHttpClient) {
                 excludeLibs.add("HttpClient.Android")
                 excludeReasons["HttpClient.Android"] = "already loaded before the bundle"
             }
-            if (initializeBundledSdk) {
+
+            if (preloadPlayFab) {
                 excludeLibs.add("PlayFabMultiplayer")
-                excludeReasons["PlayFabMultiplayer"] = "JNI initialized before Minecraft"
-            }
-            if (initializeBundledSdk || !hasTelemetryLibrary) {
-                excludeLibs.add("maesdk")
-                excludeReasons["maesdk"] = if (hasTelemetryLibrary) {
-                    "JNI initialized before Minecraft"
-                } else {
-                    "not used by this Minecraft version"
-                }
-            }
-            if (!shouldLoadPlayFab(version)) {
+                excludeReasons["PlayFabMultiplayer"] = "loaded before Minecraft"
+            } else {
                 excludeLibs.add("PlayFabMultiplayer")
                 excludeReasons["PlayFabMultiplayer"] = "not required by this Minecraft version"
             }
+
+            if (hasTelemetryLibrary) {
+                excludeLibs.add("maesdk")
+                excludeReasons["maesdk"] = "loaded before Minecraft"
+            } else {
+                excludeLibs.add("maesdk")
+                excludeReasons["maesdk"] = "not used by this Minecraft version"
+            }
+
+            // Avoid the failing gxcore bootstrap in this experimental compatibility path.
+            excludeLibs.add("gxcore")
+            excludeReasons["gxcore"] = "gxcore bootstrap bypassed for compatibility"
+
             listener.onProgress(56, "Loading native libraries")
             trace.mark("Minecraft native library bundle loading started", "1.21.110+ layout")
             val failedLibraries = gameManager
@@ -363,6 +372,12 @@ object MinecraftRuntimePreparer {
             }
             trace.mark("Minecraft native library bundle loading finished")
         } else {
+            if (initializeBundledSdk) {
+                loadLibrary(gameManager, "PlayFabMultiplayer", 53, true, listener, trace)
+                if (hasTelemetryLibrary) {
+                    loadLibrary(gameManager, "maesdk", 54, true, listener, trace)
+                }
+            }
             if (!loadHttpClient) {
                 loadLibrary(gameManager, "c++_shared", 50, true, listener, trace)
             }
@@ -374,6 +389,7 @@ object MinecraftRuntimePreparer {
             loadLibrary(gameManager, "minecraftpe", 70, true, listener, trace)
             loadLibrary(gameManager, "gxcore", 74, true, listener, trace)
         }
+
         trace.mark("Minecraft library loading finished")
     }
 
