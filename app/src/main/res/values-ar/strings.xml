@@ -518,6 +518,8 @@
     <string name="minecraft_loading_complete">اللعبة جاهزة</string>
     <string name="minecraft_loading_entering_game">جارٍ الدخول إلى Minecraft</string>
     <string name="minecraft_loading_failed">فشل التشغيل</string>
+    <string name="minecraft_loading_copy_log">نسخ السجل</string>
+    <string name="minecraft_loading_log_copied">تم نسخ سجل التشغيل</string>
     <string name="minecraft_loading_return">العودة إلى المشغل</string>
     <string name="launcher_restart_title">العودة إلى المشغل</string>
     <string name="launcher_restart_subtitle">لحظات قليلة للعودة إلى المشغل</string>
