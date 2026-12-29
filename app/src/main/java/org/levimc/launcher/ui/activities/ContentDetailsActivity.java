@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
 import com.google.android.material.button.MaterialButton;
 
+import org.levimc.launcher.BuildConfig;
 import org.levimc.launcher.R;
 import org.levimc.launcher.core.content.ContentImporter;
 import org.levimc.launcher.core.curseforge.CurseForgeClient;
@@ -344,7 +345,23 @@ public class ContentDetailsActivity extends BaseActivity {
         if (isFinishing() || isDestroyed() || downloadExecutor.isShutdown()) return;
         final Request request;
         try {
-            request = new Request.Builder().url(file.downloadUrl).build();
+            Request.Builder requestBuilder = new Request.Builder().url(file.downloadUrl);
+            String downloadHost = Uri.parse(file.downloadUrl).getHost();
+
+            // CurseForge requires API-key authentication for direct CDN downloads.
+            // Only send the key to the official CurseForge CDN host.
+            if ("edge.forgecdn.net".equalsIgnoreCase(downloadHost)) {
+                String apiKey = BuildConfig.CURSEFORGE_API_KEY;
+                if (apiKey == null || apiKey.trim().isEmpty()) {
+                    Toast.makeText(this,
+                            getString(R.string.curseforge_download_failed) + ": Missing CurseForge API key",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                requestBuilder.header("x-api-key", apiKey.trim());
+            }
+
+            request = requestBuilder.build();
         } catch (IllegalArgumentException | NullPointerException error) {
             Toast.makeText(this, getString(R.string.curseforge_download_failed) + ": " + error.getMessage(),
                     Toast.LENGTH_SHORT).show();
