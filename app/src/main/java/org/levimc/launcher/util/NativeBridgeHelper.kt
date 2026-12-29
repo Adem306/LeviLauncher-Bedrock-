@@ -24,11 +24,6 @@ object NativeBridgeHelper {
     @Volatile
     private var gxcoreLoadError: String? = null
 
-    @Volatile
-    private var cxxSharedLoaded = false
-
-    @Volatile
-    private var cxxSharedLoadError: String? = null
 
     @JvmStatic
     fun getAppContext(): Context {
@@ -36,9 +31,9 @@ object NativeBridgeHelper {
     }
 
     /**
-     * Load gxcore through the normal Android linker lookup first, then try its
-     * absolute path in the app's native library directory. Keep the real linker
-     * error so NativeImageGuard can report why loading failed instead of hiding it.
+     * gxcore references __emutls_get_address but does not list libc++_shared.so
+     * as a DT_NEEDED dependency. Load the C-only helper first; it opens the
+     * packaged C++ runtime with RTLD_GLOBAL so Android can resolve gxcore's symbol.
      */
     @JvmStatic
     fun ensureGxCoreLoaded(): Boolean {
@@ -48,53 +43,47 @@ object NativeBridgeHelper {
             if (gxcoreLoaded) {
                 true
             } else {
-                val context = getAppContext().applicationContext
-                val nativeLibraryDir = context.applicationInfo.nativeLibraryDir
+                val nativeLibraryDir = getAppContext().applicationContext.applicationInfo.nativeLibraryDir
                 val cxxSharedFile = File(nativeLibraryDir, System.mapLibraryName("c++_shared"))
                 val libraryFile = File(nativeLibraryDir, System.mapLibraryName("gxcore"))
 
-                // gxcore references __emutls_get_address, which is exported by
-                // libc++_shared.so. Load the app-bundled C++ runtime first so
-                // the symbol is present before Android resolves gxcore's ELF.
                 try {
-                    if (!cxxSharedLoaded) {
-                        if (!cxxSharedFile.isFile || cxxSharedFile.length() <= 0L) {
-                            throw UnsatisfiedLinkError(
-                                "Bundled libc++_shared.so is missing or empty: ${cxxSharedFile.absolutePath}"
-                            )
-                        }
-                        System.load(cxxSharedFile.absolutePath)
-                        cxxSharedLoaded = true
-                        cxxSharedLoadError = null
-                        Log.i(TAG, "Loaded libc++_shared before gxcore: ${cxxSharedFile.absolutePath}")
+                    if (!cxxSharedFile.isFile || cxxSharedFile.length() <= 0L) {
+                        throw UnsatisfiedLinkError(
+                            "Bundled libc++_shared.so is missing or empty: ${cxxSharedFile.absolutePath}"
+                        )
                     }
+
+                    // This helper has no C++ runtime dependency of its own.
+                    System.loadLibrary("cxxglobal")
+                    nativePromoteCxxRuntime(cxxSharedFile.absolutePath)?.let { error ->
+                        throw UnsatisfiedLinkError("Failed to expose libc++_shared globally: $error")
+                    }
+
                     System.loadLibrary("gxcore")
                     gxcoreLoaded = true
                     gxcoreLoadError = null
+                    Log.i(TAG, "Loaded gxcore after globally exposing libc++_shared")
                     true
-                } catch (loadLibraryError: Throwable) {
-                    cxxSharedLoadError = loadLibraryError.toString()
+                } catch (error: Throwable) {
+                    gxcoreLoadError = error.toString()
                     try {
+                        // Preserve the same global C++ runtime setup for the absolute-path fallback.
                         if (!libraryFile.isFile || libraryFile.length() <= 0L) {
                             throw UnsatisfiedLinkError(
-                                "${libraryFile.absolutePath} is missing or empty; " +
-                                    "System.loadLibrary failed: ${loadLibraryError.message}"
-                            ).also { it.addSuppressed(loadLibraryError) }
+                                "${libraryFile.absolutePath} is missing or empty: ${error.message}"
+                            ).also { it.addSuppressed(error) }
                         }
-
-                        // Keep the dependency preload above even when falling back
-                        // to an absolute path for gxcore.
                         System.load(libraryFile.absolutePath)
                         gxcoreLoaded = true
                         gxcoreLoadError = null
                         Log.i(TAG, "Loaded gxcore using absolute path: ${libraryFile.absolutePath}")
                         true
-                    } catch (absoluteLoadError: Throwable) {
-                        absoluteLoadError.addSuppressed(loadLibraryError)
-                        gxcoreLoadError = absoluteLoadError.toString() +
-                            (absoluteLoadError.suppressed.firstOrNull()?.let { "; initial load: $it" } ?: "") +
-                            (cxxSharedLoadError?.let { "; libc++ preload: $it" } ?: "")
-                        Log.e(TAG, "Unable to load gxcore from ${libraryFile.absolutePath}", absoluteLoadError)
+                    } catch (absoluteError: Throwable) {
+                        absoluteError.addSuppressed(error)
+                        gxcoreLoadError = absoluteError.toString() +
+                            (absoluteError.suppressed.firstOrNull()?.let { "; initial load: $it" } ?: "")
+                        Log.e(TAG, "Unable to load gxcore from ${libraryFile.absolutePath}", absoluteError)
                         false
                     }
                 }
@@ -211,6 +200,9 @@ object NativeBridgeHelper {
             t.printStackTrace()
         }
     }
+
+    @JvmStatic
+    private external fun nativePromoteCxxRuntime(libraryPath: String): String?
 
     @JvmStatic
     private external fun nativeScanImage(inputPath: String): Boolean
