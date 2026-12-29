@@ -24,6 +24,12 @@ object NativeBridgeHelper {
     @Volatile
     private var gxcoreLoadError: String? = null
 
+    @Volatile
+    private var cxxSharedLoaded = false
+
+    @Volatile
+    private var cxxSharedLoadError: String? = null
+
     @JvmStatic
     fun getAppContext(): Context {
         return LauncherApplication.context
@@ -43,17 +49,31 @@ object NativeBridgeHelper {
                 true
             } else {
                 val context = getAppContext().applicationContext
-                val libraryFile = File(
-                    context.applicationInfo.nativeLibraryDir,
-                    System.mapLibraryName("gxcore")
-                )
+                val nativeLibraryDir = context.applicationInfo.nativeLibraryDir
+                val cxxSharedFile = File(nativeLibraryDir, System.mapLibraryName("c++_shared"))
+                val libraryFile = File(nativeLibraryDir, System.mapLibraryName("gxcore"))
 
+                // gxcore references __emutls_get_address, which is exported by
+                // libc++_shared.so. Load the app-bundled C++ runtime first so
+                // the symbol is present before Android resolves gxcore's ELF.
                 try {
+                    if (!cxxSharedLoaded) {
+                        if (!cxxSharedFile.isFile || cxxSharedFile.length() <= 0L) {
+                            throw UnsatisfiedLinkError(
+                                "Bundled libc++_shared.so is missing or empty: ${cxxSharedFile.absolutePath}"
+                            )
+                        }
+                        System.load(cxxSharedFile.absolutePath)
+                        cxxSharedLoaded = true
+                        cxxSharedLoadError = null
+                        Log.i(TAG, "Loaded libc++_shared before gxcore: ${cxxSharedFile.absolutePath}")
+                    }
                     System.loadLibrary("gxcore")
                     gxcoreLoaded = true
                     gxcoreLoadError = null
                     true
                 } catch (loadLibraryError: Throwable) {
+                    cxxSharedLoadError = loadLibraryError.toString()
                     try {
                         if (!libraryFile.isFile || libraryFile.length() <= 0L) {
                             throw UnsatisfiedLinkError(
@@ -62,6 +82,8 @@ object NativeBridgeHelper {
                             ).also { it.addSuppressed(loadLibraryError) }
                         }
 
+                        // Keep the dependency preload above even when falling back
+                        // to an absolute path for gxcore.
                         System.load(libraryFile.absolutePath)
                         gxcoreLoaded = true
                         gxcoreLoadError = null
@@ -70,7 +92,8 @@ object NativeBridgeHelper {
                     } catch (absoluteLoadError: Throwable) {
                         absoluteLoadError.addSuppressed(loadLibraryError)
                         gxcoreLoadError = absoluteLoadError.toString() +
-                            (absoluteLoadError.suppressed.firstOrNull()?.let { "; initial load: $it" } ?: "")
+                            (absoluteLoadError.suppressed.firstOrNull()?.let { "; initial load: $it" } ?: "") +
+                            (cxxSharedLoadError?.let { "; libc++ preload: $it" } ?: "")
                         Log.e(TAG, "Unable to load gxcore from ${libraryFile.absolutePath}", absoluteLoadError)
                         false
                     }
