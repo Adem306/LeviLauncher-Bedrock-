@@ -10,7 +10,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class NativeImageGuard {
-    public static final String TOKEN = "img_v5";
+    public static final String TOKEN = "img_v6_raw";
     private static final ConcurrentHashMap<String, FileState> CLEAN_FILES = new ConcurrentHashMap<>();
 
     private NativeImageGuard() {
@@ -46,12 +46,8 @@ public final class NativeImageGuard {
         if (!stagedFile.isFile() || stagedFile.length() == 0) {
             throw new IOException("Native library is empty: " + output.getName());
         }
-        if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
-            throw new IOException("Failed to load native image preparation: " + NativeBridgeHelper.getGxCoreLoadError());
-        }
-        if (!NativeBridgeHelper.rewriteImage(stagedFile.getAbsolutePath(), stagedFile.getAbsolutePath())) {
-            throw new IOException("Failed to prepare native library: " + output.getName());
-        }
+        // Experimental raw-copy path: do not load gxcore or invoke its native image rewriter.
+        // The packaged libraries are expected to already satisfy the device's ELF page alignment.
         try (RandomAccessFile file = new RandomAccessFile(stagedFile, "rw")) {
             file.getFD().sync();
         }
