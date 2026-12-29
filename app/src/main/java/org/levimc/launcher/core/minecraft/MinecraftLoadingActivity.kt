@@ -2,6 +2,8 @@ package org.levimc.launcher.core.minecraft
 
 import android.animation.ValueAnimator
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -45,6 +47,7 @@ class MinecraftLoadingActivity : BaseActivity(), MinecraftRuntimePreparer.Progre
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
     private lateinit var returnButton: Button
+    private lateinit var copyLogButton: Button
     private lateinit var trace: LaunchTrace
 
     @Volatile
@@ -55,6 +58,7 @@ class MinecraftLoadingActivity : BaseActivity(), MinecraftRuntimePreparer.Progre
     private var currentProgress = 0
     private var lastLogMessage: String? = null
     private val visibleLogMessages = ArrayDeque<String>()
+    private val completeLogMessages = mutableListOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         LauncherBackgroundController.suspendForMinecraft()
@@ -79,6 +83,11 @@ class MinecraftLoadingActivity : BaseActivity(), MinecraftRuntimePreparer.Progre
         logView = findViewById(R.id.minecraftLaunchLog)
         logScroll = findViewById(R.id.minecraftLaunchLogScroll)
         returnButton = findViewById(R.id.minecraftLaunchReturn)
+        copyLogButton = findViewById(R.id.minecraftLaunchCopyLog)
+
+        copyLogButton.setOnClickListener {
+            copyLaunchLog()
+        }
 
         returnButton.setOnClickListener {
             appendLog("Returning to launcher")
@@ -195,7 +204,9 @@ class MinecraftLoadingActivity : BaseActivity(), MinecraftRuntimePreparer.Progre
         if (message == lastLogMessage) return
         val timestamp = timeFormat.format(Date())
         lastLogMessage = message
-        visibleLogMessages.addLast("[$timestamp] ${trace.formatForUi(message)}")
+        val formattedMessage = "[$timestamp] ${trace.formatForUi(message)}"
+        completeLogMessages.add(formattedMessage)
+        visibleLogMessages.addLast(formattedMessage)
         while (visibleLogMessages.size > MAX_VISIBLE_LOG_LINES) {
             visibleLogMessages.removeFirst()
         }
@@ -213,7 +224,16 @@ class MinecraftLoadingActivity : BaseActivity(), MinecraftRuntimePreparer.Progre
         trace.error("Launch failed", message)
         appendLog("Launch failed")
         appendLog(message)
+        copyLogButton.visibility = View.VISIBLE
         returnButton.visibility = View.VISIBLE
+    }
+
+    private fun copyLaunchLog() {
+        val logText = completeLogMessages.joinToString("\n")
+        if (logText.isBlank()) return
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.minecraft_loading_log_title), logText))
+        android.widget.Toast.makeText(this, R.string.minecraft_loading_log_copied, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun animateProgressTo(targetProgress: Int) {
@@ -250,6 +270,7 @@ class MinecraftLoadingActivity : BaseActivity(), MinecraftRuntimePreparer.Progre
         logView.setTextColor(blendColors(ContextCompat.getColor(this, R.color.on_background), accent, if (isDarkMode()) 0.10f else 0.18f))
         detailView.setTextColor(blendColors(secondaryText, accent, 0.18f))
         returnButton.backgroundTintList = accentTint
+        copyLogButton.backgroundTintList = accentTint
     }
 
     private fun isDarkMode(): Boolean {
