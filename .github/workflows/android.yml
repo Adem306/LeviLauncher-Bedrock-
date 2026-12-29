@@ -27,6 +27,7 @@ jobs:
     needs: validate
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -42,7 +43,7 @@ jobs:
 
           if [ -z "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
             echo "HAS_GOOGLE_SERVICES=false" >> "$GITHUB_ENV"
-            echo "GOOGLE_SERVICES_JSON_BASE64 is not configured; using a CI-only Firebase placeholder for compile checks."
+            echo "Firebase secrets are not configured; using a CI-only placeholder."
             mkdir -p app
             cat > app/google-services.json <<'JSON'
           {
@@ -79,13 +80,15 @@ jobs:
           fi
 
           mkdir -p app
-          printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | base64 --decode > app/google-services.json
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
           python3 -m json.tool app/google-services.json > /dev/null
+
           python3 - <<'PY'
           import json
           import sys
 
           expected = "org.levimc.launcher"
+
           with open("app/google-services.json", encoding="utf-8") as fp:
               data = json.load(fp)
 
@@ -95,6 +98,7 @@ jobs:
               .get("package_name")
               for client in data.get("client", [])
           }
+
           if expected not in package_names:
               actual = ", ".join(sorted(name for name in package_names if name)) or "<none>"
               print(
@@ -103,6 +107,7 @@ jobs:
               )
               sys.exit(1)
           PY
+
           echo "HAS_GOOGLE_SERVICES=true" >> "$GITHUB_ENV"
 
       - name: Setup Java JDK
@@ -125,6 +130,36 @@ jobs:
       - name: Verify installed SDK Packages
         run: sdkmanager --list
 
+      - name: Prepare signing keystore
+        env:
+          SIGNING_KEY_STORE: ${{ secrets.SIGNING_KEY_STORE }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${SIGNING_KEY_STORE:-}" ] || \
+             [ -z "${SIGNING_KEY_ALIAS:-}" ] || \
+             [ -z "${SIGNING_STORE_PASSWORD:-}" ] || \
+             [ -z "${SIGNING_KEY_PASSWORD:-}" ]; then
+            echo "::error::One or more signing secrets are missing."
+            exit 1
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/GG-launcher.jks"
+
+          printf '%s' "$SIGNING_KEY_STORE" | base64 --decode > "$KEYSTORE_PATH"
+
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::The signing keystore is empty or invalid."
+            exit 1
+          fi
+
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+          echo "Signing keystore prepared successfully."
+
       - name: Setup Xmake
         uses: xmake-io/github-action-setup-xmake@v1
         with:
@@ -146,7 +181,7 @@ jobs:
           CF_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
         run: echo "curseforge.api_key=${CF_API_KEY}" >> local.properties
 
-      - name: Build Debug, Beta and Unsigned Release APKs
+      - name: Build Debug, Beta and Release APKs
         if: env.HAS_GOOGLE_SERVICES == 'true'
         run: ./gradlew assembleDebug assembleBeta assembleRelease
 
@@ -158,11 +193,64 @@ jobs:
         if: env.HAS_GOOGLE_SERVICES == 'true'
         run: ./gradlew :app:testDebugUnitTest
 
+      - name: Sign and Verify All APKs
+        env:
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+
+          if [ ! -x "$ZIPALIGN" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::Android Build Tools signing utilities were not found."
+            exit 1
+          fi
+
+          mapfile -d '' APK_FILES < <(
+            find app/build/outputs/apk -type f -name '*.apk' -print0
+          )
+
+          if [ "${#APK_FILES[@]}" -eq 0 ]; then
+            echo "::error::No APK files were found to sign."
+            exit 1
+          fi
+
+          for APK in "${APK_FILES[@]}"; do
+            echo "Signing: $APK"
+
+            ALIGNED_APK="${APK%.apk}-aligned.apk"
+            SIGNED_APK="${APK%.apk}-signed.apk"
+
+            "$ZIPALIGN" -f -p 4 "$APK" "$ALIGNED_APK"
+
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-key-alias "$SIGNING_KEY_ALIAS" \
+              --ks-pass env:STORE_PASSWORD \
+              --key-pass env:KEY_PASSWORD \
+              --out "$SIGNED_APK" \
+              "$ALIGNED_APK"
+
+            "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK"
+
+            mv "$SIGNED_APK" "$APK"
+            rm -f "$ALIGNED_APK"
+
+            echo "Successfully signed and verified: $APK"
+          done
+
+          echo "All APK files were signed and verified."
+
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7
         with:
           name: LeviLauncher-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
 
       - name: Upload R8 mappings
         if: env.HAS_GOOGLE_SERVICES == 'true'
@@ -175,49 +263,48 @@ jobs:
             app/build/outputs/mapping/release/
           if-no-files-found: error
 
-      - name: Upload Unsigned Release APK
-        if: env.HAS_GOOGLE_SERVICES == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: LeviLauncher-release-unsigned-apk
-          path: app/build/outputs/apk/release/*-unsigned.apk
-
-      - name: Upload Beta APK
+      - name: Upload Signed Beta APK
         if: env.HAS_GOOGLE_SERVICES == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: LeviLauncher-beta-apk
           path: app/build/outputs/apk/beta/*.apk
+          if-no-files-found: error
 
-      - name: Sign Release APK
-        if: env.HAS_GOOGLE_SERVICES == 'true' && startsWith(github.ref, 'refs/tags/')
-        uses: kevin-david/zipalign-sign-android-release@v2
-        id: sign_app
+      - name: Upload Signed Release APK
+        if: env.HAS_GOOGLE_SERVICES == 'true' && !startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v7
         with:
-          releaseDirectory: app/build/outputs/apk/release
-          signingKeyBase64: ${{ secrets.SIGNING_KEY_STORE }}
-          alias: ${{ secrets.SIGNING_KEY_ALIAS }}
-          keyStorePassword: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          keyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
-          zipAlign: true
-        env:
-          BUILD_TOOLS_VERSION: "35.0.0"
+          name: LeviLauncher-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
 
-      - name: Rename APK with tag
+      - name: Rename Signed Release APK
         if: env.HAS_GOOGLE_SERVICES == 'true' && startsWith(github.ref, 'refs/tags/')
         run: |
-          TAG=${GITHUB_REF_NAME}
-          SIGNED_APK="${{ steps.sign_app.outputs.signedReleaseFile }}"
-          APK_DST="LeviLauncher-${TAG}-release.apk"
-          cp "$SIGNED_APK" "$APK_DST"
-          echo "Signed APK renamed to $APK_DST"
+          set -euo pipefail
 
-      - name: Upload Signed APK Artifact
+          mapfile -t RELEASE_APKS < <(
+            find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | sort
+          )
+
+          if [ "${#RELEASE_APKS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one signed Release APK."
+            exit 1
+          fi
+
+          APK_DST="LeviLauncher-${GITHUB_REF_NAME}-release.apk"
+          cp "${RELEASE_APKS[0]}" "$APK_DST"
+
+          echo "Created $APK_DST"
+
+      - name: Upload Signed Release Artifact
         if: env.HAS_GOOGLE_SERVICES == 'true' && startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v7
         with:
-          name: LeviLauncher-${{ github.ref_name }}-release.apk
+          name: LeviLauncher-${{ github.ref_name }}-release-apk
           path: LeviLauncher-${{ github.ref_name }}-release.apk
+          if-no-files-found: error
 
       - name: Generate GitHub release notes
         if: env.HAS_GOOGLE_SERVICES == 'true' && startsWith(github.ref, 'refs/tags/')
