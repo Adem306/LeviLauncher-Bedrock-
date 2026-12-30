@@ -140,6 +140,8 @@ object MinecraftRuntimePreparer {
         listener.onLog("Loading native mods")
 
         try {
+            org.levimc.launcher.core.mods.inbuilt.nativemod.InbuiltModsNative.legacy =
+                version.versionCode?.startsWith("1.26.3") == true
             org.levimc.launcher.core.mods.inbuilt.nativemod.InbuiltModsNative.loadLibrary()
             org.levimc.launcher.core.mods.inbuilt.nativemod.GyroMod.nativePreResolve()
         } catch (_: Throwable) {}
