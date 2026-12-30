@@ -95,6 +95,10 @@
                 <TextView android:id="@+id/text_hud_button_size" android:layout_width="78dp" android:layout_height="wrap_content" android:text="@string/overlay_button_size" android:textSize="11sp" />
                 <SeekBar android:id="@+id/seekbar_hud_button_size" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:min="20" android:max="100" android:progress="56" />
             </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView android:id="@+id/text_hud_opacity" android:layout_width="78dp" android:layout_height="wrap_content" android:text="@string/more_buttons_opacity" android:textSize="11sp" />
+                <SeekBar android:id="@+id/seekbar_hud_opacity" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:min="10" android:max="100" android:progress="100" />
+            </LinearLayout>
         </LinearLayout>
     </androidx.cardview.widget.CardView>
 </org.levimc.launcher.core.mods.inbuilt.overlay.ModMenuKeyRoot>
