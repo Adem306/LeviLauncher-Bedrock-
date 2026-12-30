@@ -275,63 +275,62 @@ public final class MoreButtonsEditor {
             LinearLayout root = screenRoot(activity);
             root.addView(toolbar(activity.getString(R.string.more_buttons_choose_key), activity.getString(R.string.back), () -> showEditPage(page)));
 
-            LinearLayout content = vertical(activity, 12);
-            TextView help = text(activity,
-                    activity.getString(R.string.more_buttons_choose_one_key_help),
-                    12, 0xFFA8B0B8);
-            content.addView(help);
+            LinearLayout keyboard = vertical(activity, 4);
+            // A physical keyboard stays left-to-right even in Arabic.
+            keyboard.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
-            EditText search = new EditText(activity);
-            search.setHint(R.string.more_buttons_search_keys);
-            search.setSingleLine(true);
-            search.setTextColor(Color.WHITE);
-            search.setHintTextColor(0xFF7F8992);
-            content.addView(search);
-
-            List<KeyMapper.Entry> all = new ArrayList<>();
-            for (KeyMapper.Entry entry : KeyMapper.entries()) {
-                if (MoreButtonConfig.isSupportedMapping(entry.glfwCode)) all.add(entry);
-            }
-            ArrayList<KeyMapper.Entry> filtered = new ArrayList<>(all);
-            ArrayList<String> names = new ArrayList<>();
-            for (KeyMapper.Entry entry : filtered) names.add(keyName(activity, entry.glfwCode));
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(activity,
-                    android.R.layout.simple_list_item_1, names);
-            ListView list = new ListView(activity);
-            list.setAdapter(adapter);
-            list.setDividerHeight(1);
-            list.setOnItemClickListener((parent, view, position, id) -> {
-                if (position < 0 || position >= filtered.size()) return;
-                page.working.keyCode = filtered.get(position).glfwCode;
-                showEditPage(page);
-            });
-            search.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    String query = s == null ? "" : s.toString().trim().toLowerCase(Locale.ROOT);
-                    filtered.clear();
-                    names.clear();
-                    for (KeyMapper.Entry entry : all) {
-                        String displayName = keyName(activity, entry.glfwCode);
-                        if (query.isEmpty() || displayName.toLowerCase(Locale.ROOT).contains(query)) {
-                            filtered.add(entry);
-                            names.add(displayName);
-                        }
-                    }
-                    adapter.notifyDataSetChanged();
+            // Each key is "label:glfwCode:width"; an empty label is a gap. Every row is 23 units wide.
+            String[] rows = {
+                    "Esc:256:1 ::1 F1:290:1 F2:291:1 F3:292:1 F4:293:1 ::0.5 F5:294:1 F6:295:1 F7:296:1 F8:297:1 ::0.5 F9:298:1 F10:299:1 F11:300:1 F12:301:1 ::0.5 PrtSc:283:1 ScrLk:281:1 Pause:284:1 ::0.5 ::4",
+                    "`:96:1 1:49:1 2:50:1 3:51:1 4:52:1 5:53:1 6:54:1 7:55:1 8:56:1 9:57:1 0:48:1 -:45:1 =:61:1 ⌫:259:2 ::0.5 Ins:260:1 Home:268:1 PgUp:266:1 ::0.5 Num:282:1 /:331:1 *:332:1 -:333:1",
+                    "Tab:258:1.5 Q:81:1 W:87:1 E:69:1 R:82:1 T:84:1 Y:89:1 U:85:1 I:73:1 O:79:1 P:80:1 [:91:1 ]:93:1 \\:92:1.5 ::0.5 Del:261:1 End:269:1 PgDn:267:1 ::0.5 7:327:1 8:328:1 9:329:1 +:334:1",
+                    "Caps:280:1.75 A:65:1 S:83:1 D:68:1 F:70:1 G:71:1 H:72:1 J:74:1 K:75:1 L:76:1 ;:59:1 ':39:1 Enter:257:2.25 ::0.5 ::3 ::0.5 4:324:1 5:325:1 6:326:1 =:336:1",
+                    "Shift:340:2.25 Z:90:1 X:88:1 C:67:1 V:86:1 B:66:1 N:78:1 M:77:1 ,:44:1 .:46:1 /:47:1 Shift:344:2.75 ::0.5 ::1 ↑:265:1 ::1 ::0.5 1:321:1 2:322:1 3:323:1 Ent:335:1",
+                    "Ctrl:341:1.5 Win:343:1.25 Alt:342:1.25 Space:32:7 Alt:346:1.25 Menu:348:1.25 Ctrl:345:1.5 ::0.5 ←:263:1 ↓:264:1 →:262:1 ::0.5 0:320:2 .:330:1 ::1"
+            };
+            for (String rowSpec : rows) {
+                LinearLayout row = horizontal(activity);
+                row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                for (String keySpec : rowSpec.split(" ")) {
+                    // Split from the right, because a label can itself be ':' or ';'.
+                    int widthAt = keySpec.lastIndexOf(':');
+                    int codeAt = keySpec.lastIndexOf(':', widthAt - 1);
+                    String label = keySpec.substring(0, codeAt);
+                    String code = keySpec.substring(codeAt + 1, widthAt);
+                    float width = Float.parseFloat(keySpec.substring(widthAt + 1));
+                    View key = label.isEmpty() ? new View(activity) : keyCap(page, label, Integer.parseInt(code), d);
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.MATCH_PARENT, width);
+                    int gap = Math.round(1.5f * d);
+                    params.setMargins(gap, gap, gap, gap);
+                    row.addView(key, params);
                 }
-                @Override public void afterTextChanged(Editable s) {}
-            });
-            content.addView(list, new LinearLayout.LayoutParams(
+                keyboard.addView(row, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+            }
+            root.addView(keyboard, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
             Button hardware = actionButton(activity, activity.getString(R.string.more_buttons_press_hardware_key));
-            content.addView(hardware, topMargin(8, d));
+            root.addView(hardware);
             hardware.setOnClickListener(v -> showHardwareCapture(page));
-
-            root.addView(content, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             replace(root);
+        }
+
+        private View keyCap(EditPage page, String label, int glfwCode, float d) {
+            TextView key = text(activity, label, 12, Color.WHITE);
+            key.setGravity(Gravity.CENTER);
+            key.setSingleLine(true);
+            android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+            background.setCornerRadius(6 * d);
+            // The key that is currently assigned is highlighted.
+            background.setColor(page.working.keyCode == glfwCode ? 0xFF10B981 : 0xFF3C3C3C);
+            key.setBackground(background);
+            key.setOnClickListener(v -> {
+                page.working.keyCode = glfwCode;
+                showEditPage(page);
+            });
+            return key;
         }
 
         void showHardwareCapture(EditPage page) {
