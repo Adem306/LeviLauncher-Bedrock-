@@ -545,6 +545,9 @@ public final class MoreButtonsEditor {
             Switch everywhere = switchView(activity, activity.getString(R.string.more_buttons_show_outside_hud), showEverywhere);
             content.addView(lock, topMargin(8, d));
             content.addView(everywhere);
+            Switch keepHeld = switchView(activity, "إبقاء الزر مكبوسًا", working.keepHeld);
+            content.addView(keepHeld);
+            keepHeld.setOnCheckedChangeListener((b, checked) -> working.keepHeld = checked);
             lock.setOnCheckedChangeListener((b, checked) -> locked = checked);
             everywhere.setOnCheckedChangeListener((b, checked) -> showEverywhere = checked);
 

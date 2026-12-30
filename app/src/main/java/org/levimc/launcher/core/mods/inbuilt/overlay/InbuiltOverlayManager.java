@@ -1110,6 +1110,29 @@ public class InbuiltOverlayManager {
         }
     }
 
+    public int getSelectedHudEditorOpacity() {
+        InbuiltModManager manager = InbuiltModManager.getInstance(activity);
+        if (selectedHudEditorOverlay != null) {
+            return manager.getOverlayOpacity(selectedHudEditorOverlay.getOverlayConfigKey());
+        }
+        return selectedDisplayModId != null ? manager.getOverlayOpacity(selectedDisplayModId) : 100;
+    }
+
+    public void setSelectedHudEditorOpacity(int opacity) {
+        InbuiltModManager manager = InbuiltModManager.getInstance(activity);
+        if (selectedHudEditorOverlay != null) {
+            manager.setOverlayOpacity(selectedHudEditorOverlay.getOverlayConfigKey(), opacity);
+            selectedHudEditorOverlay.applyConfigurationChanges();
+        } else if (selectedDisplayModId != null) {
+            manager.setOverlayOpacity(selectedDisplayModId, opacity);
+            if (selectedDisplayModId.equals(ModIds.FPS_DISPLAY) && fpsDisplayOverlay != null) {
+                fpsDisplayOverlay.applyConfigurationChanges();
+            } else if (selectedDisplayModId.equals(ModIds.CPS_DISPLAY) && cpsDisplayOverlay != null) {
+                cpsDisplayOverlay.applyConfigurationChanges();
+            }
+        }
+    }
+
     private void selectFirstHudEditorOverlay() {
         if (selectedHudEditorOverlay != null) {
             selectedHudEditorOverlay.setHudEditorSelected(true);
@@ -1311,6 +1334,9 @@ public class InbuiltOverlayManager {
             }
 
             for (BaseOverlayButton overlay : overlays) {
+                if (overlay instanceof MoreButtonOverlay) {
+                    ((MoreButtonOverlay) overlay).setGameplayActive(showGameOverlays);
+                }
                 if (overlay.overlayView != null) {
                     boolean visible = overlay instanceof ToggleHudOverlay
                             ? inbuiltVisible || manager.isOverlayShowEverywhere(overlay.getOverlayConfigKey())

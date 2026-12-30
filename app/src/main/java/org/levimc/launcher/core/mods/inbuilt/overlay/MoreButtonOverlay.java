@@ -20,6 +20,10 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
     private MoreButtonConfig config;
     private boolean active;
     private boolean keyDown;
+    // With keepHeld, "active" is the user's latch and "keyDown" is what the game was sent.
+    private boolean gameplayActive = true;
+    private final android.os.Handler heldHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable syncHeld = this::syncHeldKey;
     private Bitmap normalBitmap;
     private Bitmap pressedBitmap;
 
@@ -54,6 +58,13 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
     protected void onButtonPressStart() {
         if (!MoreButtonConfig.isSupportedMapping(config.keyCode)) return;
 
+        if (config.keepHeld) {
+            active = !active;
+            syncHeldKey();
+            updateVisual();
+            return;
+        }
+
         if (config.toggle) {
             active = !active;
             sendMappedInput(config.keyCode, active);
@@ -70,11 +81,36 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
 
     @Override
     protected void onButtonPressEnd() {
-        if (config.toggle || !keyDown) return;
+        if (config.keepHeld || config.toggle || !keyDown) return;
         sendMappedInput(config.keyCode, false);
         keyDown = false;
         active = false;
         updateVisual();
+    }
+
+    /** Releases a latched key while a game screen is open, and presses it again afterwards. */
+    public void setGameplayActive(boolean gameplay) {
+        if (gameplayActive == gameplay) return;
+        gameplayActive = gameplay;
+        heldHandler.removeCallbacks(syncHeld);
+        if (!config.keepHeld) return;
+        // A short delay on the way back, so the game is ready to receive the key.
+        if (gameplay) heldHandler.postDelayed(syncHeld, 150L);
+        else syncHeldKey();
+    }
+
+    private void syncHeldKey() {
+        if (!config.keepHeld || !MoreButtonConfig.isSupportedMapping(config.keyCode)) return;
+        boolean wanted = active && gameplayActive;
+        if (wanted == keyDown) return;
+        keyDown = wanted;
+        sendMappedInput(config.keyCode, wanted);
+    }
+
+    @Override
+    public void pauseInput() {
+        if (config.keepHeld) setGameplayActive(false);
+        else super.pauseInput();
     }
 
     @Override
@@ -83,6 +119,7 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
 
     @Override
     public void hide() {
+        heldHandler.removeCallbacks(syncHeld);
         if ((keyDown || active) && MoreButtonConfig.isSupportedMapping(config.keyCode)) {
             sendMappedInput(config.keyCode, false);
         }
@@ -97,7 +134,8 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
         MoreButtonConfig latest = MoreButtonsManager.getInstance(activity).getButton(buttonId);
         if (latest != null) {
             if ((keyDown || active)
-                    && (latest.keyCode != config.keyCode || latest.toggle != config.toggle)
+                    && (latest.keyCode != config.keyCode || latest.toggle != config.toggle
+                    || latest.keepHeld != config.keepHeld)
                     && MoreButtonConfig.isSupportedMapping(config.keyCode)) {
                 sendMappedInput(config.keyCode, false);
                 keyDown = false;

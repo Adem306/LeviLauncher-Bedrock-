@@ -109,6 +109,8 @@ public class ModMenuOverlay {
     private SeekBar modMenuButtonOpacitySeekBar;
     private TextView modMenuButtonOpacityText;
     private SeekBar hudButtonSizeSeekBar;
+    private SeekBar hudOpacitySeekBar;
+    private android.widget.TextView hudOpacityText;
     private TextView hudButtonSizeText;
     private boolean updatingHudButtonSize = false;
     private boolean compactMode = false;
@@ -366,6 +368,25 @@ public class ModMenuOverlay {
                 public void onStopTrackingTouch(SeekBar seekBar) {}
             });
             updateHudEditorSizeControls(0);
+        }
+
+        hudOpacitySeekBar = overlayView.findViewById(R.id.seekbar_hud_opacity);
+        hudOpacityText = overlayView.findViewById(R.id.text_hud_opacity);
+        if (hudOpacitySeekBar != null) {
+            hudOpacitySeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    updateHudOpacityText(progress);
+                    InbuiltOverlayManager manager = InbuiltOverlayManager.getInstance();
+                    if (fromUser && manager != null) manager.setSelectedHudEditorOpacity(progress);
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar seekBar) {}
+
+                @Override
+                public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
         }
 
         if (navHudEditor != null) {
@@ -958,6 +979,15 @@ public class ModMenuOverlay {
         if (hudButtonSizeSeekBar == null) return;
         boolean hasSelection = sizeDp > 0;
         hudButtonSizeSeekBar.setEnabled(hasSelection);
+        InbuiltOverlayManager manager = InbuiltOverlayManager.getInstance();
+        if (hudOpacitySeekBar != null) {
+            hudOpacitySeekBar.setEnabled(hasSelection);
+            if (manager != null) {
+                int opacity = manager.getSelectedHudEditorOpacity();
+                hudOpacitySeekBar.setProgress(opacity);
+                updateHudOpacityText(opacity);
+            }
+        }
         if (!hasSelection) {
             updateHudButtonSizeText(0);
             return;
@@ -966,6 +996,11 @@ public class ModMenuOverlay {
         hudButtonSizeSeekBar.setProgress(sizeDp);
         updatingHudButtonSize = false;
         updateHudButtonSizeText(sizeDp);
+    }
+
+    private void updateHudOpacityText(int opacity) {
+        if (hudOpacityText == null) return;
+        hudOpacityText.setText(activity.getString(R.string.more_buttons_opacity) + ": " + opacity + "%");
     }
 
     private void updateHudButtonSizeText(int size) {
