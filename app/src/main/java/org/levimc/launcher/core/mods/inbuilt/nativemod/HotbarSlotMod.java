@@ -16,7 +16,7 @@ public final class HotbarSlotMod {
     public static synchronized boolean initialize() {
         if (initialized) return true;
         if (initAttempted) return false;
-        if (!InbuiltModsNative.loadLibrary()) return false;
+        if (!InbuiltModsNative.loadLibrary() || InbuiltModsNative.legacy) return false;
         initAttempted = true;
         boolean ready = nativeInit();
         itemIconsAvailable = ready && nativeItemIconsAvailable();
@@ -41,6 +41,7 @@ public final class HotbarSlotMod {
     }
 
     public static void setEnabled(boolean enabled) {
+        if (InbuiltModsNative.legacy) return;
         if (enabled && !InbuiltModsNative.loadLibrary()) return;
         if (!InbuiltModsNative.isLoaded()) return;
         nativeSetEnabled(enabled);
@@ -48,6 +49,7 @@ public final class HotbarSlotMod {
     }
 
     public static void setItemIconsEnabled(boolean enabled) {
+        if (InbuiltModsNative.legacy) return;
         if (enabled && !InbuiltModsNative.loadLibrary()) return;
         if (!InbuiltModsNative.isLoaded()) return;
         nativeSetItemIconsEnabled(enabled);
@@ -59,6 +61,7 @@ public final class HotbarSlotMod {
     }
 
     public static void setOverlayEnabled(boolean enabled) {
+        if (InbuiltModsNative.legacy) return;
         if (enabled && !InbuiltModsNative.loadLibrary()) return;
         if (!InbuiltModsNative.isLoaded()) return;
         nativeSetOverlayEnabled(enabled);

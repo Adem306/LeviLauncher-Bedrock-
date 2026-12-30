@@ -10,7 +10,7 @@ public final class AutoSprintMod {
         if (initialized) return true;
         if (initAttempted) return false;
         initAttempted = true;
-        if (!InbuiltModsNative.loadLibrary()) return false;
+        if (!InbuiltModsNative.loadLibrary() || InbuiltModsNative.legacy) return false;
         initialized = nativeInit();
         return initialized;
     }
