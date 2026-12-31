@@ -24,6 +24,8 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
     private boolean gameplayActive = true;
     private final android.os.Handler heldHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable syncHeld = this::syncHeldKey;
+    private final Runnable pulse = this::pulseStep;
+    private int tapsLeft; // -1 = repeat until stopped
     private Bitmap normalBitmap;
     private Bitmap pressedBitmap;
 
@@ -58,6 +60,23 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
     protected void onButtonPressStart() {
         if (!MoreButtonConfig.isSupportedMapping(config.keyCode)) return;
 
+        if (config.repeatMs > 0) {
+            active = !active;
+            stopPulses();
+            if (active && gameplayActive) startRepeat();
+            updateVisual();
+            return;
+        }
+
+        if (config.burstCount > 1) {
+            if (active) return;
+            active = true;
+            tapsLeft = config.burstCount;
+            updateVisual();
+            pulseStep();
+            return;
+        }
+
         if (config.keepHeld) {
             active = !active;
             syncHeldKey();
@@ -81,7 +100,7 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
 
     @Override
     protected void onButtonPressEnd() {
-        if (config.keepHeld || config.toggle || !keyDown) return;
+        if (isPulseMode() || config.keepHeld || config.toggle || !keyDown) return;
         sendMappedInput(config.keyCode, false);
         keyDown = false;
         active = false;
@@ -93,10 +112,59 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
         if (gameplayActive == gameplay) return;
         gameplayActive = gameplay;
         heldHandler.removeCallbacks(syncHeld);
+        if (isPulseMode()) {
+            stopPulses();
+            if (config.repeatMs <= 0) {
+                active = false;
+                updateVisual();
+            } else if (gameplay && active) {
+                heldHandler.postDelayed(pulse, 150L);
+                tapsLeft = -1;
+            }
+            return;
+        }
         if (!config.keepHeld) return;
         // A short delay on the way back, so the game is ready to receive the key.
         if (gameplay) heldHandler.postDelayed(syncHeld, 150L);
         else syncHeldKey();
+    }
+
+    private boolean isPulseMode() {
+        return config.repeatMs > 0 || config.burstCount > 1;
+    }
+
+    private void startRepeat() {
+        tapsLeft = -1;
+        pulseStep();
+    }
+
+    /** Alternates key down and key up until the taps run out. */
+    private void pulseStep() {
+        long period = config.repeatMs > 0 ? config.repeatMs : 100L;
+        long downTime = Math.max(20L, Math.min(40L, period / 2));
+        if (!keyDown) {
+            keyDown = true;
+            sendMappedInput(config.keyCode, true);
+            if (tapsLeft > 0) tapsLeft--;
+            heldHandler.postDelayed(pulse, downTime);
+            return;
+        }
+        keyDown = false;
+        sendMappedInput(config.keyCode, false);
+        if (tapsLeft == 0) {
+            active = false;
+            updateVisual();
+            return;
+        }
+        heldHandler.postDelayed(pulse, Math.max(20L, period - downTime));
+    }
+
+    private void stopPulses() {
+        heldHandler.removeCallbacks(pulse);
+        if (keyDown) {
+            keyDown = false;
+            sendMappedInput(config.keyCode, false);
+        }
     }
 
     private void syncHeldKey() {
@@ -109,7 +177,7 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
 
     @Override
     public void pauseInput() {
-        if (config.keepHeld) setGameplayActive(false);
+        if (config.keepHeld || isPulseMode()) setGameplayActive(false);
         else super.pauseInput();
     }
 
@@ -120,6 +188,7 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
     @Override
     public void hide() {
         heldHandler.removeCallbacks(syncHeld);
+        heldHandler.removeCallbacks(pulse);
         if ((keyDown || active) && MoreButtonConfig.isSupportedMapping(config.keyCode)) {
             sendMappedInput(config.keyCode, false);
         }
@@ -135,8 +204,10 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
         if (latest != null) {
             if ((keyDown || active)
                     && (latest.keyCode != config.keyCode || latest.toggle != config.toggle
-                    || latest.keepHeld != config.keepHeld)
+                    || latest.keepHeld != config.keepHeld || latest.repeatMs != config.repeatMs
+                    || latest.burstCount != config.burstCount)
                     && MoreButtonConfig.isSupportedMapping(config.keyCode)) {
+                heldHandler.removeCallbacks(pulse);
                 sendMappedInput(config.keyCode, false);
                 keyDown = false;
                 active = false;

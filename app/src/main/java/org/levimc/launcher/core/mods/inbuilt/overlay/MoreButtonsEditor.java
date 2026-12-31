@@ -152,7 +152,13 @@ public final class MoreButtonsEditor {
             currentEdit = null;
         }
 
+        private String selectedId;
+        private ScrollView gridScroll;
+        private ScrollView panelScroll;
+
         void showMain() {
+            int gridY = currentEdit == null && gridScroll != null ? gridScroll.getScrollY() : 0;
+            int panelY = currentEdit == null && panelScroll != null ? panelScroll.getScrollY() : 0;
             if (currentEdit != null) currentEdit.dispose();
             currentEdit = null;
             backAction = this::close;
@@ -160,100 +166,303 @@ public final class MoreButtonsEditor {
             LinearLayout root = screenRoot(activity);
             root.addView(toolbar(activity.getString(R.string.inbuilt_mod_more_buttons), activity.getString(R.string.close), this::close));
 
-            ScrollView scroll = new ScrollView(activity);
-            LinearLayout content = vertical(activity, 16);
-            TextView intro = text(activity,
-                    activity.getString(R.string.more_buttons_intro),
-                    13, 0xFFD6DADF);
-            content.addView(intro);
+            List<MoreButtonConfig> buttons = manager.getButtons();
+            MoreButtonConfig selected = buttons.isEmpty() ? null : buttons.get(0);
+            for (MoreButtonConfig cfg : buttons) {
+                if (cfg.id.equals(selectedId)) selected = cfg;
+            }
+            selectedId = selected == null ? null : selected.id;
 
-            LinearLayout actions = horizontal(activity);
-            Button add = actionButton(activity, activity.getString(R.string.more_buttons_add_button));
-            Button tutorial = actionButton(activity, activity.getString(R.string.tutorial));
-            actions.addView(add, weighted());
-            LinearLayout.LayoutParams tutorialParams = weighted();
-            tutorialParams.leftMargin = Math.round(8 * d);
-            actions.addView(tutorial, tutorialParams);
-            content.addView(actions, topMargin(12, d));
+            // Grid on the left, selected button on the right, whatever the app language.
+            LinearLayout body = horizontal(activity);
+            body.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
-            add.setOnClickListener(v -> {
-                if (manager.getButtons().size() >= MoreButtonsManager.MAX_BUTTONS) {
-                    Toast.makeText(activity, activity.getString(R.string.more_buttons_limit_reached, MoreButtonsManager.MAX_BUTTONS), Toast.LENGTH_SHORT).show();
-                    return;
+            gridScroll = new ScrollView(activity);
+            LinearLayout grid = vertical(activity, 6);
+            if (buttons.isEmpty()) {
+                TextView empty = text(activity, activity.getString(R.string.more_buttons_empty), 13, 0xFF9FA7AE);
+                empty.setGravity(Gravity.CENTER);
+                grid.addView(empty, topMargin(24, d));
+            }
+            LinearLayout row = null;
+            for (int i = 0; i < buttons.size(); i++) {
+                if (i % 2 == 0) {
+                    row = horizontal(activity);
+                    row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                    grid.addView(row, topMargin(0, d));
                 }
+                row.addView(buttonCard(buttons.get(i), buttons.get(i).id.equals(selectedId), d), cell(d));
+            }
+            if (buttons.size() % 2 == 1) row.addView(new View(activity), cell(d));
+            gridScroll.addView(grid);
+            body.addView(gridScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.3f));
+
+            View divider = new View(activity);
+            divider.setBackgroundColor(0xFF34393F);
+            body.addView(divider, new LinearLayout.LayoutParams(Math.round(d), LinearLayout.LayoutParams.MATCH_PARENT));
+
+            panelScroll = new ScrollView(activity);
+            LinearLayout panel = vertical(activity, 12);
+            panel.setLayoutDirection(View.LAYOUT_DIRECTION_LOCALE);
+            buildPanel(panel, selected, d);
+            panelScroll.addView(panel);
+            body.addView(panelScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+
+            root.addView(body, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+            replace(root);
+            ScrollView g = gridScroll, p = panelScroll;
+            root.post(() -> {
+                g.scrollTo(0, gridY);
+                p.scrollTo(0, panelY);
+            });
+        }
+
+        private LinearLayout.LayoutParams cell(float d) {
+            LinearLayout.LayoutParams params = weighted();
+            int gap = Math.round(4 * d);
+            params.setMargins(gap, gap, gap, gap);
+            return params;
+        }
+
+        private View buttonCard(MoreButtonConfig cfg, boolean selected, float d) {
+            LinearLayout card = vertical(activity, 4);
+            android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+            background.setColor(0xFF24282C);
+            background.setCornerRadius(10 * d);
+            if (selected) background.setStroke(Math.round(2 * d), ACCENT);
+            card.setBackground(background);
+
+            LinearLayout top = cardRow();
+            top.addView(iconAction("⚙️", () -> showEdit(cfg.copy(), false), d));
+            top.addView(new View(activity), weighted());
+            top.addView(iconAction("🗑️", () -> confirmDelete(cfg), d));
+            card.addView(top);
+
+            ImageView icon = iconView(cfg, 56, d);
+            icon.setAlpha(cfg.visible ? 1f : 0.35f);
+            card.addView(icon, centeredMargin(0, d));
+
+            String badge = cfg.repeatMs > 0 ? "  🔁" : cfg.burstCount > 1 ? "  ✖" + cfg.burstCount
+                    : (cfg.keepHeld || cfg.toggle) ? "  📌" : "";
+            TextView label = text(activity, keyName(activity, cfg.keyCode) + badge, 14, Color.WHITE);
+            label.setGravity(Gravity.CENTER);
+            card.addView(label);
+
+            LinearLayout bottom = cardRow();
+            bottom.addView(iconAction(cfg.visible ? "👁️" : "🚫", () -> {
+                MoreButtonConfig updated = cfg.copy();
+                updated.visible = !cfg.visible;
+                persist(updated);
+                showMain();
+            }, d));
+            bottom.addView(new View(activity), weighted());
+            bottom.addView(iconAction("📋", () -> duplicate(cfg, d), d));
+            card.addView(bottom);
+
+            card.setOnClickListener(v -> {
+                selectedId = cfg.id;
+                showMain();
+            });
+            return card;
+        }
+
+        private LinearLayout cardRow() {
+            LinearLayout row = horizontal(activity);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            return row;
+        }
+
+        private TextView iconAction(String symbol, Runnable action, float d) {
+            TextView view = text(activity, symbol, 18, Color.WHITE);
+            int padding = Math.round(7 * d);
+            view.setPadding(padding, padding, padding, padding);
+            view.setOnClickListener(v -> action.run());
+            return view;
+        }
+
+        private ImageView iconView(MoreButtonConfig cfg, int sizeDp, float d) {
+            ImageView view = new ImageView(activity);
+            int px = Math.round(sizeDp * d);
+            Bitmap full = MoreButtonOverlay.createButtonBitmap(activity, cfg, false);
+            Bitmap small = Bitmap.createScaledBitmap(full, px, px, true);
+            if (small != full) full.recycle();
+            view.setImageBitmap(small);
+            view.setLayoutParams(new LinearLayout.LayoutParams(px, px));
+            return view;
+        }
+
+        private void buildPanel(LinearLayout panel, MoreButtonConfig cfg, float d) {
+            Button add = actionButton(activity, "＋ " + activity.getString(R.string.more_buttons_add_button));
+            panel.addView(add, topMargin(0, d));
+            add.setOnClickListener(v -> {
+                if (limitReached()) return;
                 MoreButtonConfig fresh = new MoreButtonConfig();
                 fresh.name = activity.getString(R.string.more_buttons_default_name);
                 showEdit(fresh, true);
             });
-            tutorial.setOnClickListener(v -> showTutorial());
 
-            List<MoreButtonConfig> buttons = manager.getButtons();
-            if (buttons.isEmpty()) {
-                TextView empty = text(activity, activity.getString(R.string.more_buttons_empty), 13, 0xFF9FA7AE);
-                empty.setGravity(Gravity.CENTER);
-                content.addView(empty, topMargin(24, d));
-            } else {
+            if (cfg != null) {
                 InbuiltModManager inbuilt = InbuiltModManager.getInstance(activity);
-                for (MoreButtonConfig cfg : buttons) {
-                    LinearLayout card = vertical(activity, 10);
-                    card.setBackgroundColor(0xFF24282C);
+                panel.addView(iconView(cfg, 84, d), centeredMargin(10, d));
+                TextView title = text(activity, cfg.name + " • " + keyName(activity, cfg.keyCode), 15, Color.WHITE);
+                title.setGravity(Gravity.CENTER);
+                panel.addView(title, topMargin(4, d));
 
-                    LinearLayout titleRow = horizontal(activity);
-                    TextView title = text(activity, cfg.name, 15, Color.WHITE);
-                    title.setTypeface(null, android.graphics.Typeface.BOLD);
-                    titleRow.addView(title, weighted());
-                    Switch visible = switchView(activity, activity.getString(R.string.visible), cfg.visible);
-                    titleRow.addView(visible);
-                    card.addView(titleRow);
+                String key = cfg.overlayKey();
+                addSlider(panel, activity.getString(R.string.more_buttons_button_size), 24, 100,
+                        inbuilt.getOverlayButtonSize(key), " " + activity.getString(R.string.more_buttons_unit_dp),
+                        value -> inbuilt.setOverlayButtonSize(key, value), d);
+                addSlider(panel, activity.getString(R.string.more_buttons_opacity), 0, 100,
+                        inbuilt.getOverlayOpacity(key), "%", value -> inbuilt.setOverlayOpacity(key, value), d);
 
-                    TextView detail = text(activity,
-                            activity.getString(R.string.more_buttons_summary_format,
-                                    keyName(activity, cfg.keyCode),
-                                    activity.getString(cfg.toggle ? R.string.more_buttons_mode_toggle : R.string.more_buttons_mode_momentary),
-                                    cfg.iconScale),
-                            12, 0xFFA8B0B8);
-                    card.addView(detail);
-
-                    LinearLayout row = horizontal(activity);
-                    Button edit = actionButton(activity, activity.getString(R.string.edit));
-                    Button delete = actionButton(activity, activity.getString(R.string.delete));
-                    row.addView(edit, weighted());
-                    LinearLayout.LayoutParams deleteParams = weighted();
-                    deleteParams.leftMargin = Math.round(8 * d);
-                    row.addView(delete, deleteParams);
-                    card.addView(row, topMargin(6, d));
-
-                    visible.setOnCheckedChangeListener((buttonView, checked) -> {
+                panel.addView(sectionLabel(activity, "نوع الزر", d));
+                int mode = cfg.repeatMs > 0 ? 2 : cfg.burstCount > 1 ? 3 : (cfg.keepHeld || cfg.toggle) ? 1 : 0;
+                android.widget.RadioGroup group = new android.widget.RadioGroup(activity);
+                String[] names = {"عادي", "يبقى مكبوسًا", "تكرار كل فترة", "عدة نقرات"};
+                for (int i = 0; i < names.length; i++) {
+                    android.widget.RadioButton option = new android.widget.RadioButton(activity);
+                    option.setId(View.generateViewId());
+                    option.setText(names[i]);
+                    option.setTextColor(0xFFD6DADF);
+                    group.addView(option);
+                    if (i == mode) group.check(option.getId());
+                    int chosen = i;
+                    option.setOnClickListener(v -> {
+                        if (chosen == mode) return;
                         MoreButtonConfig updated = cfg.copy();
-                        updated.visible = checked;
-                        manager.saveButton(updated);
-                        refreshOverlays();
-                    });
-                    edit.setOnClickListener(v -> showEdit(cfg.copy(), false));
-                    boolean[] confirmDelete = new boolean[]{false};
-                    delete.setOnClickListener(v -> {
-                        if (!confirmDelete[0]) {
-                            confirmDelete[0] = true;
-                            delete.setText(R.string.more_buttons_tap_again_delete);
-                            delete.postDelayed(() -> {
-                                confirmDelete[0] = false;
-                                delete.setText(R.string.delete);
-                            }, 2500);
-                            return;
-                        }
-                        manager.deleteButton(cfg.id);
-                        inbuilt.clearOverlaySettings(cfg.overlayKey());
-                        refreshOverlays();
+                        updated.toggle = false;
+                        updated.keepHeld = chosen == 1;
+                        updated.repeatMs = chosen == 2 ? 1000 : 0;
+                        updated.burstCount = chosen == 3 ? 4 : 0;
+                        persist(updated);
                         showMain();
                     });
-                    content.addView(card, cardMargin(d));
                 }
+                panel.addView(group);
+
+                if (mode == 2) addRepeatField(panel, cfg, d);
+                if (mode == 3) addBurstField(panel, cfg, d);
             }
 
-            scroll.addView(content);
-            root.addView(scroll, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-            replace(root);
+            Button tutorial = actionButton(activity, activity.getString(R.string.tutorial));
+            panel.addView(tutorial, topMargin(12, d));
+            tutorial.setOnClickListener(v -> showTutorial());
+        }
+
+        private EditText numberField(LinearLayout panel, String label, String value, int inputType, float d) {
+            panel.addView(sectionLabel(activity, label, d));
+            EditText field = new EditText(activity);
+            field.setInputType(inputType);
+            field.setText(value);
+            field.setTextColor(Color.WHITE);
+            panel.addView(field);
+            return field;
+        }
+
+        private void addRepeatField(LinearLayout panel, MoreButtonConfig cfg, float d) {
+            EditText field = numberField(panel, "كل كم ثانية؟ (أقل شي 0.05)",
+                    String.valueOf(cfg.repeatMs / 1000f),
+                    android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL, d);
+            TextView hint = text(activity, repeatHint(cfg.repeatMs), 12, ACCENT);
+            panel.addView(hint);
+            onText(field, value -> {
+                float seconds;
+                try {
+                    seconds = Float.parseFloat(value);
+                } catch (NumberFormatException e) {
+                    return;
+                }
+                if (!(seconds >= 0.05f && seconds <= 600f)) return;
+                cfg.repeatMs = Math.round(seconds * 1000f);
+                persist(cfg);
+                hint.setText(repeatHint(cfg.repeatMs));
+            });
+        }
+
+        private String repeatHint(int ms) {
+            return "يعني كبسة كل " + ms + " ملي ثانية";
+        }
+
+        private void addBurstField(LinearLayout panel, MoreButtonConfig cfg, float d) {
+            EditText field = numberField(panel, "عدد النقرات (من 2 إلى 20)",
+                    String.valueOf(cfg.burstCount), android.text.InputType.TYPE_CLASS_NUMBER, d);
+            onText(field, value -> {
+                int count;
+                try {
+                    count = Integer.parseInt(value);
+                } catch (NumberFormatException e) {
+                    return;
+                }
+                if (count < 2 || count > 20) return;
+                cfg.burstCount = count;
+                persist(cfg);
+            });
+        }
+
+        private void onText(EditText field, java.util.function.Consumer<String> consumer) {
+            field.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(Editable s) {
+                    consumer.accept(s.toString().trim());
+                }
+            });
+        }
+
+        private void persist(MoreButtonConfig cfg) {
+            if (!manager.saveButton(cfg)) {
+                Toast.makeText(activity, R.string.more_buttons_save_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            refreshOverlays();
+        }
+
+        private boolean limitReached() {
+            if (manager.getButtons().size() < MoreButtonsManager.MAX_BUTTONS) return false;
+            Toast.makeText(activity, activity.getString(R.string.more_buttons_limit_reached, MoreButtonsManager.MAX_BUTTONS), Toast.LENGTH_SHORT).show();
+            return true;
+        }
+
+        private void duplicate(MoreButtonConfig source, float d) {
+            if (limitReached()) return;
+            MoreButtonConfig copy = source.copy();
+            copy.id = java.util.UUID.randomUUID().toString();
+            // The copy gets its own icon files.
+            copy.normalSvgFile = "";
+            copy.pressedSvgFile = "";
+            if (!manager.saveButton(copy)) {
+                Toast.makeText(activity, R.string.more_buttons_save_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            InbuiltModManager inbuilt = InbuiltModManager.getInstance(activity);
+            String from = source.overlayKey();
+            String to = copy.overlayKey();
+            inbuilt.setOverlayButtonSize(to, inbuilt.getOverlayButtonSize(from));
+            inbuilt.setOverlayOpacity(to, inbuilt.getOverlayOpacity(from));
+            inbuilt.setOverlayLocked(to, inbuilt.isOverlayLocked(from));
+            inbuilt.setOverlayShowEverywhere(to, inbuilt.isOverlayShowEverywhere(from));
+            int x = inbuilt.getOverlayPositionX(from, Integer.MIN_VALUE);
+            int y = inbuilt.getOverlayPositionY(from, Integer.MIN_VALUE);
+            if (x != Integer.MIN_VALUE && y != Integer.MIN_VALUE) {
+                int shift = Math.round(36 * d);
+                inbuilt.setOverlayPosition(to, x + shift, y + shift);
+            }
+            selectedId = copy.id;
+            refreshOverlays();
+            showMain();
+        }
+
+        private void confirmDelete(MoreButtonConfig cfg) {
+            new android.app.AlertDialog.Builder(activity)
+                    .setMessage("متأكد إنك بدك تحذف «" + cfg.name + "»؟")
+                    .setPositiveButton(R.string.delete, (dialog, which) -> {
+                        manager.deleteButton(cfg.id);
+                        InbuiltModManager.getInstance(activity).clearOverlaySettings(cfg.overlayKey());
+                        refreshOverlays();
+                        showMain();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
         }
 
         void showEdit(MoreButtonConfig config, boolean isNew) {
@@ -546,7 +755,13 @@ public final class MoreButtonsEditor {
             content.addView(everywhere);
             Switch keepHeld = switchView(activity, "إبقاء الزر مكبوسًا", working.keepHeld);
             content.addView(keepHeld);
-            keepHeld.setOnCheckedChangeListener((b, checked) -> working.keepHeld = checked);
+            keepHeld.setOnCheckedChangeListener((b, checked) -> {
+                working.keepHeld = checked;
+                if (checked) {
+                    working.repeatMs = 0;
+                    working.burstCount = 0;
+                }
+            });
             lock.setOnCheckedChangeListener((b, checked) -> locked = checked);
             everywhere.setOnCheckedChangeListener((b, checked) -> showEverywhere = checked);
 
