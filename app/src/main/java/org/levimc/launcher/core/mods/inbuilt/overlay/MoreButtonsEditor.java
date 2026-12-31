@@ -155,12 +155,15 @@ public final class MoreButtonsEditor {
         private String selectedId;
         private ScrollView gridScroll;
         private ScrollView panelScroll;
+        private View settingsStart;
+        private boolean jumpToSettings;
 
         void showMain() {
-            int gridY = currentEdit == null && gridScroll != null ? gridScroll.getScrollY() : 0;
-            int panelY = currentEdit == null && panelScroll != null ? panelScroll.getScrollY() : 0;
+            int gridY = gridScroll != null ? gridScroll.getScrollY() : 0;
+            int panelY = panelScroll != null ? panelScroll.getScrollY() : 0;
             if (currentEdit != null) currentEdit.dispose();
             currentEdit = null;
+            settingsStart = null;
             backAction = this::close;
             float d = density(activity);
             LinearLayout root = screenRoot(activity);
@@ -195,7 +198,7 @@ public final class MoreButtonsEditor {
             }
             if (buttons.size() % 2 == 1) row.addView(new View(activity), cell(d));
             gridScroll.addView(grid);
-            body.addView(gridScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.3f));
+            body.addView(gridScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.1f));
 
             View divider = new View(activity);
             divider.setBackgroundColor(0xFF34393F);
@@ -211,9 +214,12 @@ public final class MoreButtonsEditor {
             root.addView(body, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             replace(root);
             ScrollView g = gridScroll, p = panelScroll;
+            View settings = settingsStart;
+            boolean jump = jumpToSettings;
+            jumpToSettings = false;
             root.post(() -> {
                 g.scrollTo(0, gridY);
-                p.scrollTo(0, panelY);
+                p.scrollTo(0, jump && settings != null ? settings.getTop() : panelY);
             });
         }
 
@@ -233,7 +239,11 @@ public final class MoreButtonsEditor {
             card.setBackground(background);
 
             LinearLayout top = cardRow();
-            top.addView(iconAction("⚙️", () -> showEdit(cfg.copy(), false), d));
+            top.addView(iconAction("⚙️", () -> {
+                selectedId = cfg.id;
+                jumpToSettings = true;
+                showMain();
+            }, d));
             top.addView(new View(activity), weighted());
             top.addView(iconAction("🗑️", () -> confirmDelete(cfg), d));
             card.addView(top);
@@ -298,55 +308,70 @@ public final class MoreButtonsEditor {
                 if (limitReached()) return;
                 MoreButtonConfig fresh = new MoreButtonConfig();
                 fresh.name = activity.getString(R.string.more_buttons_default_name);
-                showEdit(fresh, true);
+                selectedId = fresh.id;
+                jumpToSettings = true;
+                persist(fresh);
+                showMain();
             });
 
             if (cfg != null) {
-                InbuiltModManager inbuilt = InbuiltModManager.getInstance(activity);
-                panel.addView(iconView(cfg, 84, d), centeredMargin(10, d));
-                TextView title = text(activity, cfg.name + " • " + keyName(activity, cfg.keyCode), 15, Color.WHITE);
-                title.setGravity(Gravity.CENTER);
-                panel.addView(title, topMargin(4, d));
-
-                String key = cfg.overlayKey();
-                addSlider(panel, activity.getString(R.string.more_buttons_button_size), 24, 100,
-                        inbuilt.getOverlayButtonSize(key), " " + activity.getString(R.string.more_buttons_unit_dp),
-                        value -> inbuilt.setOverlayButtonSize(key, value), d);
-                addSlider(panel, activity.getString(R.string.more_buttons_opacity), 0, 100,
-                        inbuilt.getOverlayOpacity(key), "%", value -> inbuilt.setOverlayOpacity(key, value), d);
-
-                panel.addView(sectionLabel(activity, "نوع الزر", d));
-                int mode = cfg.repeatMs > 0 ? 2 : cfg.burstCount > 1 ? 3 : (cfg.keepHeld || cfg.toggle) ? 1 : 0;
-                android.widget.RadioGroup group = new android.widget.RadioGroup(activity);
-                String[] names = {"عادي", "يبقى مكبوسًا", "تكرار كل فترة", "عدة نقرات"};
-                for (int i = 0; i < names.length; i++) {
-                    android.widget.RadioButton option = new android.widget.RadioButton(activity);
-                    option.setId(View.generateViewId());
-                    option.setText(names[i]);
-                    option.setTextColor(0xFFD6DADF);
-                    group.addView(option);
-                    if (i == mode) group.check(option.getId());
-                    int chosen = i;
-                    option.setOnClickListener(v -> {
-                        if (chosen == mode) return;
-                        MoreButtonConfig updated = cfg.copy();
-                        updated.toggle = false;
-                        updated.keepHeld = chosen == 1;
-                        updated.repeatMs = chosen == 2 ? 1000 : 0;
-                        updated.burstCount = chosen == 3 ? 4 : 0;
-                        persist(updated);
-                        showMain();
-                    });
-                }
-                panel.addView(group);
-
-                if (mode == 2) addRepeatField(panel, cfg, d);
-                if (mode == 3) addBurstField(panel, cfg, d);
+                currentEdit = new EditPage(this, cfg.copy());
+                settingsStart = currentEdit.buildInline(panel);
             }
 
             Button tutorial = actionButton(activity, activity.getString(R.string.tutorial));
             panel.addView(tutorial, topMargin(12, d));
             tutorial.setOnClickListener(v -> showTutorial());
+        }
+
+        /** A whole number plus a unit picked from a list: milliseconds, seconds or minutes. */
+        private void addTimeField(LinearLayout panel, String label, int currentMs,
+                                  java.util.function.IntConsumer consumer, float d) {
+            String[] units = {"ملي ثانية", "ثانية", "دقيقة"};
+            int[] factors = {1, 1000, 60000};
+            int start = currentMs % 60000 == 0 ? 2 : currentMs % 1000 == 0 ? 1 : 0;
+            int[] unit = {start};
+
+            panel.addView(sectionLabel(activity, label, d));
+            LinearLayout row = horizontal(activity);
+            EditText field = new EditText(activity);
+            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            field.setText(String.valueOf(currentMs / factors[start]));
+            field.setTextColor(Color.WHITE);
+            row.addView(field, weighted());
+            Button picker = actionButton(activity, units[start] + " ▾");
+            row.addView(picker);
+            panel.addView(row);
+            TextView hint = text(activity, speedHint(currentMs), 12, ACCENT);
+            panel.addView(hint);
+
+            Runnable apply = () -> {
+                long number;
+                try {
+                    number = Long.parseLong(field.getText().toString().trim());
+                } catch (NumberFormatException e) {
+                    return;
+                }
+                if (number < 1) return;
+                int ms = (int) Math.min(3600000L, Math.min(number, 3600000L) * factors[unit[0]]);
+                consumer.accept(ms);
+                hint.setText(speedHint(ms));
+            };
+            onText(field, value -> apply.run());
+            picker.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
+                    .setItems(units, (dialog, which) -> {
+                        unit[0] = which;
+                        picker.setText(units[which] + " ▾");
+                        apply.run();
+                    })
+                    .show());
+        }
+
+        private String speedHint(int ms) {
+            if (ms > 1000) return "نقرة كل " + (ms / 1000f) + " ثانية";
+            int perSecond = Math.round(1000f / ms);
+            String hint = perSecond + " نقرة بالثانية";
+            return ms < 50 ? hint + "\n⚠️ اللعبة ممكن ما تلقط أسرع من حوالي 20 بالثانية" : hint;
         }
 
         private EditText numberField(LinearLayout panel, String label, String value, int inputType, float d) {
@@ -357,46 +382,6 @@ public final class MoreButtonsEditor {
             field.setTextColor(Color.WHITE);
             panel.addView(field);
             return field;
-        }
-
-        private void addRepeatField(LinearLayout panel, MoreButtonConfig cfg, float d) {
-            EditText field = numberField(panel, "كل كم ثانية؟ (أقل شي 0.05)",
-                    String.valueOf(cfg.repeatMs / 1000f),
-                    android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL, d);
-            TextView hint = text(activity, repeatHint(cfg.repeatMs), 12, ACCENT);
-            panel.addView(hint);
-            onText(field, value -> {
-                float seconds;
-                try {
-                    seconds = Float.parseFloat(value);
-                } catch (NumberFormatException e) {
-                    return;
-                }
-                if (!(seconds >= 0.05f && seconds <= 600f)) return;
-                cfg.repeatMs = Math.round(seconds * 1000f);
-                persist(cfg);
-                hint.setText(repeatHint(cfg.repeatMs));
-            });
-        }
-
-        private String repeatHint(int ms) {
-            return "يعني كبسة كل " + ms + " ملي ثانية";
-        }
-
-        private void addBurstField(LinearLayout panel, MoreButtonConfig cfg, float d) {
-            EditText field = numberField(panel, "عدد النقرات (من 2 إلى 20)",
-                    String.valueOf(cfg.burstCount), android.text.InputType.TYPE_CLASS_NUMBER, d);
-            onText(field, value -> {
-                int count;
-                try {
-                    count = Integer.parseInt(value);
-                } catch (NumberFormatException e) {
-                    return;
-                }
-                if (count < 2 || count > 20) return;
-                cfg.burstCount = count;
-                persist(cfg);
-            });
         }
 
         private void onText(EditText field, java.util.function.Consumer<String> consumer) {
@@ -465,16 +450,10 @@ public final class MoreButtonsEditor {
                     .show();
         }
 
-        void showEdit(MoreButtonConfig config, boolean isNew) {
-            if (currentEdit != null && currentEdit.working != config) currentEdit.dispose();
-            currentEdit = new EditPage(this, config, isNew);
-            showEditPage(currentEdit);
-        }
-
+        /** Saves what a picker screen changed and returns to the main screen. */
         void showEditPage(EditPage page) {
-            currentEdit = page;
-            backAction = this::showMain;
-            replace(page.build());
+            persist(page.working);
+            showMain();
         }
 
         void showKeyPicker(EditPage page) {
@@ -625,166 +604,119 @@ public final class MoreButtonsEditor {
     private static final class EditPage {
         private final EditorHost host;
         private final Activity activity;
-        private final MoreButtonsManager manager;
         private final InbuiltModManager inbuilt;
         private final MoreButtonConfig working;
-        private final boolean isNew;
-        private ImageView preview;
-        private Bitmap previewBitmap;
-        private TextView normalFile;
-        private TextView pressedFile;
-        private Button keyButton;
         private EditText nameInput;
-        private boolean previewPressed;
-        private int buttonSize;
-        private int opacity;
-        private boolean locked;
-        private boolean showEverywhere;
 
-        EditPage(EditorHost host, MoreButtonConfig working, boolean isNew) {
+        EditPage(EditorHost host, MoreButtonConfig working) {
             this.host = host;
             this.activity = host.activity;
-            this.manager = MoreButtonsManager.getInstance(activity);
             this.inbuilt = InbuiltModManager.getInstance(activity);
             this.working = working;
-            this.isNew = isNew;
-            buttonSize = inbuilt.getOverlayButtonSize(working.overlayKey());
-            opacity = inbuilt.getOverlayOpacity(working.overlayKey());
-            locked = inbuilt.isOverlayLocked(working.overlayKey());
-            showEverywhere = inbuilt.isOverlayShowEverywhere(working.overlayKey());
         }
 
-        View build() {
+        View buildInline(LinearLayout panel) {
             float d = density(activity);
-            LinearLayout root = screenRoot(activity);
-            root.addView(host.toolbar(isNew ? activity.getString(R.string.more_buttons_add_button) : activity.getString(R.string.more_buttons_edit_title, working.name),
-                    activity.getString(R.string.back), host::showMain));
+            String key = working.overlayKey();
 
-            ScrollView scroll = new ScrollView(activity);
-            LinearLayout content = vertical(activity, 14);
-            content.setGravity(Gravity.CENTER_HORIZONTAL);
+            ImageView icon = host.iconView(working, 72, d);
+            panel.addView(icon, centeredMargin(10, d));
 
-            preview = new ImageView(activity);
-            int previewPx = Math.round(170 * d);
-            preview.setLayoutParams(new LinearLayout.LayoutParams(previewPx, previewPx));
-            content.addView(preview);
-
-            Button previewState = actionButton(activity, activity.getString(previewPressed ? R.string.more_buttons_preview_normal_state : R.string.more_buttons_preview_pressed_state));
-            content.addView(previewState, centeredMargin(8, d));
-            previewState.setOnClickListener(v -> {
-                previewPressed = !previewPressed;
-                previewState.setText(previewPressed ? R.string.more_buttons_preview_normal_state : R.string.more_buttons_preview_pressed_state);
-                updatePreview();
-            });
-
-            content.addView(sectionLabel(activity, activity.getString(R.string.more_buttons_name), d));
+            TextView nameLabel = sectionLabel(activity, activity.getString(R.string.more_buttons_name), d);
+            panel.addView(nameLabel);
             nameInput = new EditText(activity);
-            nameInput.setHint(R.string.more_buttons_button_name_hint);
+            nameInput.setSingleLine(true);
             nameInput.setText(working.name);
             nameInput.setTextColor(Color.WHITE);
-            nameInput.setHintTextColor(0xFF7F8992);
-            content.addView(nameInput);
+            panel.addView(nameInput);
+            host.onText(nameInput, value -> {
+                if (value.isEmpty()) return;
+                working.name = value;
+                host.persist(working);
+            });
 
-            content.addView(sectionLabel(activity, activity.getString(R.string.more_buttons_key_mapping), d));
-            keyButton = actionButton(activity, keyName(activity, working.keyCode));
-            content.addView(keyButton);
+            Button keyButton = actionButton(activity, "المفتاح: " + keyName(activity, working.keyCode));
+            panel.addView(keyButton);
             keyButton.setOnClickListener(v -> host.showKeyPicker(this));
-            content.addView(text(activity,
-                    activity.getString(R.string.more_buttons_one_key_only),
-                    11, 0xFF9FA7AE));
 
-            Switch toggle = switchView(activity, activity.getString(R.string.more_buttons_toggle_button), working.toggle);
-            content.addView(toggle, topMargin(10, d));
-            content.addView(text(activity,
-                    activity.getString(R.string.more_buttons_toggle_help),
-                    11, 0xFF9FA7AE));
-            toggle.setOnCheckedChangeListener((buttonView, checked) -> {
-                working.toggle = checked;
-            });
-
-            content.addView(sectionLabel(activity, activity.getString(R.string.more_buttons_normal_icon), d));
-            Button normalPick = actionButton(activity, activity.getString(R.string.more_buttons_choose_svg));
-            normalFile = text(activity, svgName(activity, working.normalSvgName), 12, 0xFFA8B0B8);
-            content.addView(normalPick);
-            content.addView(normalFile);
-            Switch normalColors = switchView(activity, activity.getString(R.string.more_buttons_keep_original_colors), working.keepNormalColors);
-            content.addView(normalColors);
-            content.addView(text(activity,
-                    activity.getString(R.string.more_buttons_normal_color_help),
-                    11, 0xFF9FA7AE));
+            Button normalPick = actionButton(activity, "الأيقونة: " + svgName(activity, working.normalSvgName));
+            panel.addView(normalPick);
             normalPick.setOnClickListener(v -> pickSvg(false));
-            normalColors.setOnCheckedChangeListener((b, checked) -> {
-                working.keepNormalColors = checked;
-                updatePreview();
-            });
-
-            content.addView(sectionLabel(activity, activity.getString(R.string.more_buttons_pressed_icon), d));
-            Button pressedPick = actionButton(activity, activity.getString(R.string.more_buttons_choose_pressed_svg_optional));
-            pressedFile = text(activity, svgName(activity, working.pressedSvgName), 12, 0xFFA8B0B8);
-            content.addView(pressedPick);
-            content.addView(pressedFile);
-            Switch pressedColors = switchView(activity, activity.getString(R.string.more_buttons_keep_pressed_colors), working.keepPressedColors);
-            content.addView(pressedColors);
-            content.addView(text(activity,
-                    activity.getString(R.string.more_buttons_pressed_color_help),
-                    11, 0xFF9FA7AE));
+            Button pressedPick = actionButton(activity, "أيقونة الضغط: " + svgName(activity, working.pressedSvgName));
+            panel.addView(pressedPick);
             pressedPick.setOnClickListener(v -> pickSvg(true));
-            pressedColors.setOnCheckedChangeListener((b, checked) -> {
-                working.keepPressedColors = checked;
-                updatePreview();
-            });
 
-            addSlider(content, activity.getString(R.string.more_buttons_icon_size), 20, 80, working.iconScale, "%", value -> {
+            panel.addView(sectionLabel(activity, "نوع الزر", d));
+            int mode = working.repeatMs > 0 ? 2 : working.burstCount > 1 ? 3
+                    : (working.keepHeld || working.toggle) ? 1 : 0;
+            String[] names = {"عادي", "يبقى مكبوسًا", "تكرار تلقائي", "عدة نقرات بكبسة"};
+            Button type = actionButton(activity, names[mode] + " ▾");
+            panel.addView(type);
+            type.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
+                    .setItems(names, (dialog, chosen) -> {
+                        if (chosen == mode) return;
+                        working.toggle = false;
+                        working.keepHeld = chosen == 1;
+                        working.repeatMs = chosen == 2 ? 1000 : 0;
+                        working.burstCount = chosen == 3 ? 4 : 0;
+                        host.showEditPage(this);
+                    })
+                    .show());
+
+            if (mode == 2) {
+                host.addTimeField(panel, "كبسة كل", working.repeatMs, ms -> {
+                    working.repeatMs = ms;
+                    host.persist(working);
+                }, d);
+            }
+            if (mode == 3) {
+                EditText count = host.numberField(panel, "عدد النقرات (من 2 إلى 50)",
+                        String.valueOf(working.burstCount), android.text.InputType.TYPE_CLASS_NUMBER, d);
+                host.onText(count, value -> {
+                    int number;
+                    try {
+                        number = Integer.parseInt(value);
+                    } catch (NumberFormatException e) {
+                        return;
+                    }
+                    if (number < 2 || number > 50) return;
+                    working.burstCount = number;
+                    host.persist(working);
+                });
+                host.addTimeField(panel, "السرعة: نقرة كل", working.burstGapMs, ms -> {
+                    working.burstGapMs = ms;
+                    host.persist(working);
+                }, d);
+            }
+
+            addSlider(panel, activity.getString(R.string.more_buttons_button_size), 24, 100,
+                    inbuilt.getOverlayButtonSize(key), " " + activity.getString(R.string.more_buttons_unit_dp),
+                    value -> inbuilt.setOverlayButtonSize(key, value), d);
+            addSlider(panel, activity.getString(R.string.more_buttons_opacity), 0, 100,
+                    inbuilt.getOverlayOpacity(key), "%", value -> inbuilt.setOverlayOpacity(key, value), d);
+            addSlider(panel, activity.getString(R.string.more_buttons_icon_size), 20, 80, working.iconScale, "%", value -> {
+                if (value == working.iconScale) return;
                 working.iconScale = value;
-                updatePreview();
+                host.persist(working);
             }, d);
-            addSlider(content, activity.getString(R.string.more_buttons_icon_x_offset), -32, 32, working.iconOffsetX, " " + activity.getString(R.string.more_buttons_unit_px), value -> {
-                working.iconOffsetX = value;
-                updatePreview();
-            }, d);
-            addSlider(content, activity.getString(R.string.more_buttons_icon_y_offset), -32, 32, working.iconOffsetY, " " + activity.getString(R.string.more_buttons_unit_px), value -> {
-                working.iconOffsetY = value;
-                updatePreview();
-            }, d);
-            addSlider(content, activity.getString(R.string.more_buttons_button_size), 24, 100, buttonSize, " " + activity.getString(R.string.more_buttons_unit_dp), value -> buttonSize = value, d);
-            addSlider(content, activity.getString(R.string.more_buttons_opacity), 0, 100, opacity, "%", value -> opacity = value, d);
 
-            Switch lock = switchView(activity, activity.getString(R.string.more_buttons_lock_position), locked);
-            Switch everywhere = switchView(activity, activity.getString(R.string.more_buttons_show_outside_hud), showEverywhere);
-            content.addView(lock, topMargin(8, d));
-            content.addView(everywhere);
-            Switch keepHeld = switchView(activity, "إبقاء الزر مكبوسًا", working.keepHeld);
-            content.addView(keepHeld);
-            keepHeld.setOnCheckedChangeListener((b, checked) -> {
-                working.keepHeld = checked;
-                if (checked) {
-                    working.repeatMs = 0;
-                    working.burstCount = 0;
-                }
+            Switch colors = switchView(activity, activity.getString(R.string.more_buttons_keep_original_colors),
+                    working.keepNormalColors);
+            panel.addView(colors, topMargin(8, d));
+            colors.setOnCheckedChangeListener((b, checked) -> {
+                working.keepNormalColors = checked;
+                working.keepPressedColors = checked;
+                host.showEditPage(this);
             });
-            lock.setOnCheckedChangeListener((b, checked) -> locked = checked);
-            everywhere.setOnCheckedChangeListener((b, checked) -> showEverywhere = checked);
-
-            content.addView(text(activity,
-                    activity.getString(R.string.more_buttons_position_help),
-                    11, 0xFF9FA7AE), topMargin(6, d));
-
-            LinearLayout actions = horizontal(activity);
-            Button cancel = actionButton(activity, activity.getString(R.string.cancel));
-            Button save = actionButton(activity, activity.getString(R.string.save));
-            actions.addView(cancel, weighted());
-            LinearLayout.LayoutParams saveParams = weighted();
-            saveParams.leftMargin = Math.round(8 * d);
-            actions.addView(save, saveParams);
-            content.addView(actions, topMargin(14, d));
-            cancel.setOnClickListener(v -> host.showMain());
-            save.setOnClickListener(v -> save());
-
-            scroll.addView(content);
-            root.addView(scroll, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-            root.post(this::updatePreview);
-            return root;
+            Switch lock = switchView(activity, activity.getString(R.string.more_buttons_lock_position),
+                    inbuilt.isOverlayLocked(key));
+            panel.addView(lock);
+            lock.setOnCheckedChangeListener((b, checked) -> inbuilt.setOverlayLocked(key, checked));
+            Switch everywhere = switchView(activity, activity.getString(R.string.more_buttons_show_outside_hud),
+                    inbuilt.isOverlayShowEverywhere(key));
+            panel.addView(everywhere);
+            everywhere.setOnCheckedChangeListener((b, checked) -> inbuilt.setOverlayShowEverywhere(key, checked));
+            return nameLabel;
         }
 
         void syncName() {
@@ -805,13 +737,11 @@ public final class MoreButtonsEditor {
                 if (pressed) {
                     working.pressedSvg = svg;
                     working.pressedSvgName = name;
-                    if (pressedFile != null) pressedFile.setText(name);
                 } else {
                     working.normalSvg = svg;
                     working.normalSvgName = name;
-                    if (normalFile != null) normalFile.setText(name);
                 }
-                updatePreview();
+                host.showEditPage(this);
                 applyImmersive(activity);
             } catch (Exception e) {
                 if (e instanceof IllegalArgumentException) {
@@ -825,8 +755,7 @@ public final class MoreButtonsEditor {
         }
 
         void dispose() {
-            if (previewBitmap != null && !previewBitmap.isRecycled()) previewBitmap.recycle();
-            previewBitmap = null;
+            nameInput = null;
         }
 
         private void pickSvg(boolean pressed) {
@@ -842,42 +771,6 @@ public final class MoreButtonsEditor {
             activity.startActivityForResult(intent, REQUEST_SVG);
         }
 
-        private void save() {
-            syncName();
-            String cleanName = working.name == null ? "" : working.name.trim();
-            if (cleanName.isEmpty()) {
-                Toast.makeText(activity, R.string.more_buttons_enter_name, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (!MoreButtonConfig.isSupportedMapping(working.keyCode)) {
-                Toast.makeText(activity, R.string.more_buttons_choose_valid_key, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (!MoreButtonsManager.looksLikeSvg(working.normalSvg)) {
-                Toast.makeText(activity, R.string.more_buttons_choose_normal_svg, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            working.name = cleanName;
-            if (!manager.saveButton(working)) {
-                Toast.makeText(activity, R.string.more_buttons_save_failed, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            inbuilt.setOverlayButtonSize(working.overlayKey(), buttonSize);
-            inbuilt.setOverlayOpacity(working.overlayKey(), opacity);
-            inbuilt.setOverlayLocked(working.overlayKey(), locked);
-            inbuilt.setOverlayShowEverywhere(working.overlayKey(), showEverywhere);
-            refreshOverlays();
-            host.showMain();
-        }
-
-        private void updatePreview() {
-            if (preview == null) return;
-            Bitmap next = MoreButtonOverlay.createButtonBitmap(activity, working, previewPressed);
-            Bitmap previous = previewBitmap;
-            previewBitmap = next;
-            preview.setImageBitmap(next);
-            if (previous != null && previous != next && !previous.isRecycled()) previous.recycle();
-        }
     }
 
     private interface IntConsumer {

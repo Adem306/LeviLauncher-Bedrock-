@@ -140,8 +140,8 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
 
     /** Alternates key down and key up until the taps run out. */
     private void pulseStep() {
-        long period = config.repeatMs > 0 ? config.repeatMs : 100L;
-        long downTime = Math.max(20L, Math.min(40L, period / 2));
+        long period = config.repeatMs > 0 ? config.repeatMs : config.burstGapMs;
+        long downTime = Math.min(40L, period / 2);
         if (!keyDown) {
             keyDown = true;
             sendMappedInput(config.keyCode, true);
@@ -156,7 +156,7 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
             updateVisual();
             return;
         }
-        heldHandler.postDelayed(pulse, Math.max(20L, period - downTime));
+        heldHandler.postDelayed(pulse, Math.max(1L, period - downTime));
     }
 
     private void stopPulses() {
