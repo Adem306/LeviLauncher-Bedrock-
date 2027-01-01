@@ -99,6 +99,13 @@
                 <TextView android:id="@+id/text_hud_opacity" android:layout_width="78dp" android:layout_height="wrap_content" android:text="@string/more_buttons_opacity" android:textSize="11sp" />
                 <SeekBar android:id="@+id/seekbar_hud_opacity" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:min="10" android:max="100" android:progress="100" />
             </LinearLayout>
+            <LinearLayout android:id="@+id/hud_more_button_actions" android:layout_width="match_parent" android:layout_height="40dp" android:orientation="horizontal" android:visibility="gone">
+                <Button android:id="@+id/btn_hud_toggle" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:minWidth="0dp" android:padding="0dp" android:textAllCaps="false" android:textSize="11sp" android:text="تعطيل" />
+                <Button android:id="@+id/btn_hud_key" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.3" android:minWidth="0dp" android:padding="0dp" android:textAllCaps="false" android:textSize="11sp" android:text="المفتاح" />
+                <Button android:id="@+id/btn_hud_copy" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:minWidth="0dp" android:padding="0dp" android:textAllCaps="false" android:textSize="11sp" android:text="نسخ" />
+                <Button android:id="@+id/btn_hud_delete" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:minWidth="0dp" android:padding="0dp" android:textAllCaps="false" android:textSize="11sp" android:text="حذف" />
+                <Button android:id="@+id/btn_hud_more" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:minWidth="0dp" android:padding="0dp" android:textAllCaps="false" android:textSize="11sp" android:text="المزيد" />
+            </LinearLayout>
         </LinearLayout>
     </androidx.cardview.widget.CardView>
 </org.levimc.launcher.core.mods.inbuilt.overlay.ModMenuKeyRoot>
