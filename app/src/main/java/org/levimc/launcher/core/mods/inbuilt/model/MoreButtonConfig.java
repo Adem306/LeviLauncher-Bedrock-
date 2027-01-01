@@ -18,6 +18,8 @@ public final class MoreButtonConfig {
     public int burstCount;
     /** Time from one burst tap to the next. */
     public int burstGapMs = 100;
+    /** Repeat period while the button is held down; 0 = off. */
+    public int holdRepeatMs;
     public boolean visible = true;
     public int iconScale = 48;
     public int iconOffsetX;
@@ -45,6 +47,7 @@ public final class MoreButtonConfig {
         copy.repeatMs = repeatMs;
         copy.burstCount = burstCount;
         copy.burstGapMs = burstGapMs;
+        copy.holdRepeatMs = holdRepeatMs;
         copy.visible = visible;
         copy.iconScale = iconScale;
         copy.iconOffsetX = iconOffsetX;
@@ -71,6 +74,7 @@ public final class MoreButtonConfig {
         json.put("repeat_ms", repeatMs);
         json.put("burst_count", burstCount);
         json.put("burst_gap_ms", burstGapMs);
+        json.put("hold_repeat_ms", holdRepeatMs);
         json.put("visible", visible);
         json.put("icon_scale", iconScale);
         json.put("icon_offset_x", iconOffsetX);
@@ -99,6 +103,7 @@ public final class MoreButtonConfig {
         cfg.repeatMs = Math.max(0, json.optInt("repeat_ms", 0));
         cfg.burstCount = Math.max(0, Math.min(50, json.optInt("burst_count", 0)));
         cfg.burstGapMs = Math.max(1, json.optInt("burst_gap_ms", 100));
+        cfg.holdRepeatMs = Math.max(0, json.optInt("hold_repeat_ms", 0));
         cfg.visible = json.optBoolean("visible", true);
         cfg.iconScale = Math.max(20, Math.min(80, json.optInt("icon_scale", 48)));
         cfg.iconOffsetX = Math.max(-32, Math.min(32, json.optInt("icon_offset_x", 0)));
