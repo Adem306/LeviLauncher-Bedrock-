@@ -47,6 +47,14 @@ public class LanguageManager {
         if ("idn".equalsIgnoreCase(language) || "in".equalsIgnoreCase(language)) {
             return "id" + (separator < 0 ? "" : tag.substring(separator));
         }
+        if ("ar".equalsIgnoreCase(language)) {
+            // Arabic text with 0-9 digits.
+            return new Locale.Builder()
+                    .setLocale(Locale.forLanguageTag(tag))
+                    .setUnicodeLocaleKeyword("nu", "latn")
+                    .build()
+                    .toLanguageTag();
+        }
         return tag;
     }
 
