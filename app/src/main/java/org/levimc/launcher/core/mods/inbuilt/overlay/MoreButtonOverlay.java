@@ -266,8 +266,7 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
     }
 
     private void recycleBitmaps() {
-        if (normalBitmap != null && !normalBitmap.isRecycled()) normalBitmap.recycle();
-        if (pressedBitmap != null && !pressedBitmap.isRecycled()) pressedBitmap.recycle();
+        // Not recycled by hand: a window that is being removed can still draw its last frame.
         normalBitmap = null;
         pressedBitmap = null;
     }
