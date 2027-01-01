@@ -161,7 +161,7 @@ public class FpsDisplayOverlay {
         int value = initialized && FpsMod.nativeIsInitialized() ? FpsMod.nativeGetFps() : -1;
         if (lastDisplayValue == value) return;
         lastDisplayValue = value;
-        statsText.setText(value >= 0 ? activity.getString(R.string.mod_overlay_fps_value, value)
+        statsText.setText(value >= 0 ? String.format(java.util.Locale.US, activity.getString(R.string.mod_overlay_fps_value), value)
                 : activity.getString(R.string.mod_overlay_fps_unknown));
         statsText.post(() -> { if (canUpdate()) clampCurrentPosition(false); });
     }

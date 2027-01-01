@@ -155,7 +155,7 @@ public class CpsDisplayOverlay {
         try {
             overlayView = LayoutInflater.from(activity).inflate(R.layout.overlay_stats_display, null);
             statsText = overlayView.findViewById(R.id.stats_text);
-            statsText.setText(activity.getString(R.string.mod_overlay_cps_value, 0));
+            statsText.setText(String.format(java.util.Locale.US, activity.getString(R.string.mod_overlay_cps_value), 0));
 
             wmParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -194,7 +194,7 @@ public class CpsDisplayOverlay {
 
         overlayView = LayoutInflater.from(activity).inflate(R.layout.overlay_stats_display, null);
         statsText = overlayView.findViewById(R.id.stats_text);
-        statsText.setText(activity.getString(R.string.mod_overlay_cps_value, 0));
+        statsText.setText(String.format(java.util.Locale.US, activity.getString(R.string.mod_overlay_cps_value), 0));
 
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -230,7 +230,7 @@ public class CpsDisplayOverlay {
         int value = getCps();
         if (lastDisplayValue == value) return;
         lastDisplayValue = value;
-        statsText.setText(activity.getString(R.string.mod_overlay_cps_value, value));
+        statsText.setText(String.format(java.util.Locale.US, activity.getString(R.string.mod_overlay_cps_value), value));
         statsText.post(() -> { if (canUpdate()) clampCurrentPosition(false); });
     }
 
