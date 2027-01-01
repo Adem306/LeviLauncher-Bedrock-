@@ -370,6 +370,7 @@ public class ModMenuOverlay {
             updateHudEditorSizeControls(0);
         }
 
+        bindHudMoreButtonActions();
         hudOpacitySeekBar = overlayView.findViewById(R.id.seekbar_hud_opacity);
         hudOpacityText = overlayView.findViewById(R.id.text_hud_opacity);
         if (hudOpacitySeekBar != null) {
@@ -980,6 +981,7 @@ public class ModMenuOverlay {
         boolean hasSelection = sizeDp > 0;
         hudButtonSizeSeekBar.setEnabled(hasSelection);
         InbuiltOverlayManager manager = InbuiltOverlayManager.getInstance();
+        refreshHudMoreButtonActions();
         if (hudOpacitySeekBar != null) {
             hudOpacitySeekBar.setEnabled(hasSelection);
             if (manager != null) {
@@ -996,6 +998,63 @@ public class ModMenuOverlay {
         hudButtonSizeSeekBar.setProgress(sizeDp);
         updatingHudButtonSize = false;
         updateHudButtonSizeText(sizeDp);
+    }
+
+    private void bindHudMoreButtonActions() {
+        View toggle = overlayView.findViewById(R.id.btn_hud_toggle);
+        if (toggle == null) return;
+        toggle.setOnClickListener(v -> {
+            InbuiltOverlayManager manager = InbuiltOverlayManager.getInstance();
+            org.levimc.launcher.core.mods.inbuilt.model.MoreButtonConfig config =
+                    manager == null ? null : manager.getSelectedMoreButton();
+            if (config == null) return;
+            config.visible = !config.visible;
+            manager.saveMoreButtonFromHud(config);
+        });
+        overlayView.findViewById(R.id.btn_hud_key).setOnClickListener(v -> {
+            InbuiltOverlayManager manager = InbuiltOverlayManager.getInstance();
+            org.levimc.launcher.core.mods.inbuilt.model.MoreButtonConfig config =
+                    manager == null ? null : manager.getSelectedMoreButton();
+            if (config == null) return;
+            MoreButtonsEditor.pickKey(activity, config.keyCode, code -> {
+                config.keyCode = code;
+                manager.saveMoreButtonFromHud(config);
+            });
+        });
+        overlayView.findViewById(R.id.btn_hud_copy).setOnClickListener(v -> {
+            InbuiltOverlayManager manager = InbuiltOverlayManager.getInstance();
+            if (manager != null) manager.duplicateSelectedMoreButton();
+        });
+        overlayView.findViewById(R.id.btn_hud_delete).setOnClickListener(v -> {
+            InbuiltOverlayManager manager = InbuiltOverlayManager.getInstance();
+            org.levimc.launcher.core.mods.inbuilt.model.MoreButtonConfig config =
+                    manager == null ? null : manager.getSelectedMoreButton();
+            if (config == null) return;
+            MoreButtonsEditor.confirmDelete(activity, config, manager::refreshMoreButtons);
+        });
+        overlayView.findViewById(R.id.btn_hud_more).setOnClickListener(v -> {
+            InbuiltOverlayManager manager = InbuiltOverlayManager.getInstance();
+            org.levimc.launcher.core.mods.inbuilt.model.MoreButtonConfig config =
+                    manager == null ? null : manager.getSelectedMoreButton();
+            if (config == null) return;
+            hide();
+            MoreButtonsEditor.show(activity, config.id);
+        });
+    }
+
+    private void refreshHudMoreButtonActions() {
+        if (overlayView == null) return;
+        View row = overlayView.findViewById(R.id.hud_more_button_actions);
+        if (row == null) return;
+        InbuiltOverlayManager manager = InbuiltOverlayManager.getInstance();
+        org.levimc.launcher.core.mods.inbuilt.model.MoreButtonConfig config =
+                manager == null ? null : manager.getSelectedMoreButton();
+        row.setVisibility(config == null ? View.GONE : View.VISIBLE);
+        if (config == null) return;
+        ((android.widget.Button) row.findViewById(R.id.btn_hud_toggle))
+                .setText(config.visible ? "تعطيل" : "تفعيل");
+        ((android.widget.Button) row.findViewById(R.id.btn_hud_key))
+                .setText("المفتاح: " + MoreButtonsEditor.keyLabel(activity, config.keyCode));
     }
 
     private void updateHudOpacityText(int opacity) {

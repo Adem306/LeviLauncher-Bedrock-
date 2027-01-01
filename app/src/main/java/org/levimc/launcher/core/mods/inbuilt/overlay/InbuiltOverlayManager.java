@@ -546,13 +546,14 @@ public class InbuiltOverlayManager {
         for (MoreButtonConfig config : configs) {
             validIds.add(config.id);
             MoreButtonOverlay existing = moreButtonOverlayMap.get(config.id);
-            if (!config.visible) {
+            if (!config.visible && !hudEditorMode) {
                 if (existing != null) removeMoreButtonOverlay(existing);
                 continue;
             }
 
             if (existing != null) {
                 existing.applyConfigurationChanges();
+                existing.setHudEditorMode(hudEditorMode);
                 continue;
             }
 
@@ -562,6 +563,7 @@ public class InbuiltOverlayManager {
             int savedY = manager.getOverlayPositionY(config.overlayKey(), defaultY);
             MoreButtonOverlay overlay = new MoreButtonOverlay(activity, config);
             overlay.show(savedX, savedY);
+            if (hudEditorMode) overlay.setHudEditorMode(true);
             overlays.add(overlay);
             moreButtonOverlayMap.put(config.id, overlay);
             modOverlayMap.put(config.overlayKey(), overlay);
@@ -1011,6 +1013,8 @@ public class InbuiltOverlayManager {
     public void setHudEditorMode(boolean active) {
         if (active) releaseKeybinds();
         hudEditorMode = active;
+        // Adds the disabled buttons while editing and removes them again afterwards.
+        refreshMoreButtons();
         for (BaseOverlayButton overlay : overlays) {
             overlay.setHudEditorMode(active);
         }
@@ -1040,6 +1044,29 @@ public class InbuiltOverlayManager {
         } else {
             selectHudEditorOverlay(null);
         }
+    }
+
+    public MoreButtonConfig getSelectedMoreButton() {
+        if (!(selectedHudEditorOverlay instanceof MoreButtonOverlay)) return null;
+        return MoreButtonsManager.getInstance(activity)
+                .getButton(((MoreButtonOverlay) selectedHudEditorOverlay).getButtonId());
+    }
+
+    /** Saves a change made from the HUD editor and keeps that button selected. */
+    public void saveMoreButtonFromHud(MoreButtonConfig config) {
+        if (!MoreButtonsManager.getInstance(activity).saveButton(config)) return;
+        refreshMoreButtons();
+        selectHudEditorOverlay(moreButtonOverlayMap.get(config.id));
+    }
+
+    public void duplicateSelectedMoreButton() {
+        MoreButtonConfig source = getSelectedMoreButton();
+        if (source == null) return;
+        int[] position = selectedHudEditorOverlay.getCurrentPosition();
+        MoreButtonConfig copy = MoreButtonsEditor.duplicate(activity, source, position);
+        if (copy == null) return;
+        refreshMoreButtons();
+        selectHudEditorOverlay(moreButtonOverlayMap.get(copy.id));
     }
 
     public void setHudEditorSelectionListener(HudEditorSelectionListener listener) {

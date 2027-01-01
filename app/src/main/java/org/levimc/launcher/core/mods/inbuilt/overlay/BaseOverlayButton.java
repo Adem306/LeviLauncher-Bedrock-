@@ -172,6 +172,7 @@ public abstract class BaseOverlayButton {
             overlayView.setVisibility(View.GONE);
             windowManager.addView(overlayView, wmParams);
             isShowing = true;
+            refreshHudEditorBackground();
             applyOpacity();
             updateLockState();
             notifyOverlayGeometryChanged();
@@ -215,6 +216,7 @@ public abstract class BaseOverlayButton {
         overlayView.setVisibility(View.GONE);
         rootView.addView(overlayView, params);
         isShowing = true;
+        refreshHudEditorBackground();
         wmParams = null;
         applyOpacity();
         updateLockState();
@@ -277,10 +279,18 @@ public abstract class BaseOverlayButton {
         return InbuiltModManager.getInstance(activity).getOverlayButtonSize(getModId());
     }
 
+    protected int hudEditorColor(boolean selected) {
+        return selected ? 0x664AE0A0 : 0x44FFFFFF;
+    }
+
+    public int[] getCurrentPosition() {
+        return wmParams == null ? null : new int[]{wmParams.x, wmParams.y};
+    }
+
     private void refreshHudEditorBackground() {
         if (overlayView != null) {
             if (isHudEditorMode) {
-                overlayView.setBackgroundColor(isHudEditorSelected ? 0x664AE0A0 : 0x44FFFFFF);
+                overlayView.setBackgroundColor(hudEditorColor(isHudEditorSelected));
             } else {
                 overlayView.setBackgroundColor(Color.TRANSPARENT);
             }

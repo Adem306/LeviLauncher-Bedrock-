@@ -48,6 +48,8 @@ public final class MoreButtonsEditor {
     private static WeakReference<Activity> editorActivity = new WeakReference<>(null);
     private static WeakReference<EditPage> pendingSession;
     private static boolean pendingPressedSvg;
+    private static final int REQUEST_ICONS = 0x4D43;
+    private static String initialSelection;
 
     private MoreButtonsEditor() {}
 
@@ -72,6 +74,73 @@ public final class MoreButtonsEditor {
         });
     }
 
+    /** Opens the editor scrolled to the settings of one button. */
+    public static void show(Activity activity, String buttonId) {
+        initialSelection = buttonId;
+        show(activity);
+    }
+
+    public static String keyLabel(Activity activity, int keyCode) {
+        return keyName(activity, keyCode);
+    }
+
+    /** Saves a copy with its own icon files and the same settings, placed next to the source. */
+    public static MoreButtonConfig duplicate(Activity activity, MoreButtonConfig source, int[] position) {
+        MoreButtonsManager manager = MoreButtonsManager.getInstance(activity);
+        if (manager.getButtons().size() >= MoreButtonsManager.MAX_BUTTONS) {
+            Toast.makeText(activity, activity.getString(R.string.more_buttons_limit_reached, MoreButtonsManager.MAX_BUTTONS), Toast.LENGTH_SHORT).show();
+            return null;
+        }
+        MoreButtonConfig copy = source.copy();
+        copy.id = java.util.UUID.randomUUID().toString();
+        copy.normalSvgFile = "";
+        copy.pressedSvgFile = "";
+        if (!manager.saveButton(copy)) {
+            Toast.makeText(activity, R.string.more_buttons_save_failed, Toast.LENGTH_SHORT).show();
+            return null;
+        }
+        InbuiltModManager inbuilt = InbuiltModManager.getInstance(activity);
+        String from = source.overlayKey();
+        String to = copy.overlayKey();
+        inbuilt.setOverlayButtonSize(to, inbuilt.getOverlayButtonSize(from));
+        inbuilt.setOverlayOpacity(to, inbuilt.getOverlayOpacity(from));
+        inbuilt.setOverlayLocked(to, inbuilt.isOverlayLocked(from));
+        inbuilt.setOverlayShowEverywhere(to, inbuilt.isOverlayShowEverywhere(from));
+        int x = position != null ? position[0] : inbuilt.getOverlayPositionX(from, Integer.MIN_VALUE);
+        int y = position != null ? position[1] : inbuilt.getOverlayPositionY(from, Integer.MIN_VALUE);
+        if (x != Integer.MIN_VALUE && y != Integer.MIN_VALUE) {
+            int shift = Math.round(36 * density(activity));
+            inbuilt.setOverlayPosition(to, x + shift, y + shift);
+        }
+        return copy;
+    }
+
+    public static void confirmDelete(Activity activity, MoreButtonConfig config, Runnable after) {
+        new android.app.AlertDialog.Builder(activity)
+                .setMessage("متأكد إنك بدك تحذف «" + config.name + "»؟")
+                .setPositiveButton(R.string.delete, (dialog, which) -> {
+                    MoreButtonsManager.getInstance(activity).deleteButton(config.id);
+                    InbuiltModManager.getInstance(activity).clearOverlaySettings(config.overlayKey());
+                    after.run();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** The keyboard in a dialog, for use over the game. */
+    public static void pickKey(Activity activity, int current, java.util.function.IntConsumer onPick) {
+        android.app.Dialog dialog = new android.app.Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout root = screenRoot(activity);
+        root.addView(toolbar(activity, activity.getString(R.string.more_buttons_choose_key),
+                activity.getString(R.string.back), dialog::dismiss));
+        root.addView(buildKeyboard(activity, current, code -> {
+            dialog.dismiss();
+            onPick.accept(code);
+        }), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        dialog.setContentView(root);
+        dialog.show();
+    }
+
     public static void onResume() {
         Activity activity = editorActivity.get();
         if (editor != null && activity != null) applyImmersive(activity);
@@ -84,6 +153,16 @@ public final class MoreButtonsEditor {
     }
 
     public static boolean onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQUEST_ICONS) {
+            Activity host = editorActivity.get();
+            if (host == null) return true;
+            applyImmersive(host);
+            EditPage page = pendingSession == null ? null : pendingSession.get();
+            pendingSession = null;
+            if (resultCode == Activity.RESULT_OK && data != null) IconLibrary.importFrom(host, data);
+            if (page != null && editor != null) editor.showIconPicker(page, pendingPressedSvg);
+            return true;
+        }
         if (requestCode != REQUEST_SVG) return false;
         Activity activity = editorActivity.get();
         if (activity != null) applyImmersive(activity);
@@ -92,7 +171,6 @@ public final class MoreButtonsEditor {
         if (session == null || resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             return true;
         }
-        session.acceptSvg(data.getData(), pendingPressedSvg);
         return true;
     }
 
@@ -134,6 +212,12 @@ public final class MoreButtonsEditor {
             setFocusable(true);
             setFocusableInTouchMode(true);
             setOnSystemUiVisibilityChangeListener(visibility -> postDelayed(() -> applyImmersive(activity), 120));
+            if (initialSelection != null) {
+                selectedId = initialSelection;
+                jumpToSettings = true;
+                initialSelection = null;
+            }
+            IconLibrary.addIconsInUse(activity, manager.getButtons());
             showMain();
         }
 
@@ -189,16 +273,16 @@ public final class MoreButtonsEditor {
             }
             LinearLayout row = null;
             for (int i = 0; i < buttons.size(); i++) {
-                if (i % 2 == 0) {
+                if (i % 3 == 0) {
                     row = horizontal(activity);
                     row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
                     grid.addView(row, topMargin(0, d));
                 }
                 row.addView(buttonCard(buttons.get(i), buttons.get(i).id.equals(selectedId), d), cell(d));
             }
-            if (buttons.size() % 2 == 1) row.addView(new View(activity), cell(d));
+            for (int i = buttons.size() % 3; i > 0 && i < 3; i++) row.addView(new View(activity), cell(d));
             gridScroll.addView(grid);
-            body.addView(gridScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.1f));
+            body.addView(gridScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.25f));
 
             View divider = new View(activity);
             divider.setBackgroundColor(0xFF34393F);
@@ -238,39 +322,40 @@ public final class MoreButtonsEditor {
             if (selected) background.setStroke(Math.round(2 * d), ACCENT);
             card.setBackground(background);
 
-            LinearLayout top = cardRow();
-            top.addView(iconAction("⚙️", () -> {
-                selectedId = cfg.id;
-                jumpToSettings = true;
-                showMain();
-            }, d));
-            top.addView(new View(activity), weighted());
-            top.addView(iconAction("🗑️", () -> confirmDelete(cfg), d));
-            card.addView(top);
-
-            ImageView icon = iconView(cfg, 56, d);
+            ImageView icon = iconView(cfg, 44, d);
             icon.setAlpha(cfg.visible ? 1f : 0.35f);
-            card.addView(icon, centeredMargin(0, d));
+            card.addView(icon, centeredMargin(2, d));
 
-            String badge = cfg.repeatMs > 0 ? "  🔁" : cfg.burstCount > 1 ? "  ✖" + cfg.burstCount
-                    : (cfg.keepHeld || cfg.toggle) ? "  📌" : "";
-            TextView label = text(activity, keyName(activity, cfg.keyCode) + badge, 14, Color.WHITE);
+            String badge = cfg.repeatMs > 0 ? "  ↻" : cfg.holdRepeatMs > 0 ? "  ⇊"
+                    : cfg.burstCount > 1 ? "  ×" + cfg.burstCount : (cfg.keepHeld || cfg.toggle) ? "  ●" : "";
+            TextView label = text(activity, keyName(activity, cfg.keyCode) + badge, 13, Color.WHITE);
             label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
             card.addView(label);
 
-            LinearLayout bottom = cardRow();
-            bottom.addView(iconAction(cfg.visible ? "👁️" : "🚫", () -> {
+            LinearLayout actions = cardRow();
+            actions.addView(glyph(cfg.visible ? GlyphView.EYE : GlyphView.EYE_OFF, () -> {
                 MoreButtonConfig updated = cfg.copy();
                 updated.visible = !cfg.visible;
                 persist(updated);
                 showMain();
-            }, d));
-            bottom.addView(new View(activity), weighted());
-            bottom.addView(iconAction("📋", () -> duplicate(cfg, d), d));
-            card.addView(bottom);
+            }), glyphParams(d));
+            actions.addView(glyph(GlyphView.COPY, () -> {
+                MoreButtonConfig copy = duplicate(activity, cfg, null);
+                if (copy == null) return;
+                selectedId = copy.id;
+                refreshOverlays();
+                showMain();
+            }), glyphParams(d));
+            actions.addView(glyph(GlyphView.TRASH, () -> confirmDelete(activity, cfg, () -> {
+                refreshOverlays();
+                showMain();
+            })), glyphParams(d));
+            card.addView(actions);
 
             card.setOnClickListener(v -> {
                 selectedId = cfg.id;
+                jumpToSettings = true;
                 showMain();
             });
             return card;
@@ -282,12 +367,85 @@ public final class MoreButtonsEditor {
             return row;
         }
 
-        private TextView iconAction(String symbol, Runnable action, float d) {
-            TextView view = text(activity, symbol, 18, Color.WHITE);
-            int padding = Math.round(7 * d);
-            view.setPadding(padding, padding, padding, padding);
+        private View glyph(int type, Runnable action) {
+            GlyphView view = new GlyphView(activity, type);
             view.setOnClickListener(v -> action.run());
             return view;
+        }
+
+        private LinearLayout.LayoutParams glyphParams(float d) {
+            return new LinearLayout.LayoutParams(0, Math.round(30 * d), 1f);
+        }
+
+        void showIconPicker(EditPage page, boolean pressed) {
+            page.syncName();
+            currentEdit = page;
+            backAction = this::showMain;
+            float d = density(activity);
+            LinearLayout root = screenRoot(activity);
+            root.addView(toolbar(pressed ? "أيقونة الضغط" : "اختر أيقونة",
+                    activity.getString(R.string.back), this::showMain));
+
+            LinearLayout actions = horizontal(activity);
+            Button importIcons = compact(actionButton(activity, "استيراد أيقونات SVG"), d);
+            actions.addView(importIcons, weighted());
+            importIcons.setOnClickListener(v -> {
+                pendingSession = new WeakReference<>(page);
+                pendingPressedSvg = pressed;
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/svg+xml");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                        new String[]{"image/svg+xml", "text/xml", "application/xml", "text/plain"});
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                activity.startActivityForResult(intent, REQUEST_ICONS);
+            });
+            if (pressed) {
+                Button none = compact(actionButton(activity, "بدون أيقونة ضغط"), d);
+                actions.addView(none, weighted());
+                none.setOnClickListener(v -> page.applyIcon("", "", true));
+            }
+            root.addView(actions);
+            root.addView(text(activity, "ضغطة مطوّلة على الأيقونة بتحذفها من المكتبة", 11, 0xFF9FA7AE));
+
+            ScrollView scroll = new ScrollView(activity);
+            LinearLayout grid = vertical(activity, 8);
+            List<java.io.File> files = IconLibrary.list(activity);
+            int columns = 7;
+            LinearLayout row = null;
+            for (int i = 0; i < files.size(); i++) {
+                if (i % columns == 0) {
+                    row = horizontal(activity);
+                    grid.addView(row);
+                }
+                java.io.File file = files.get(i);
+                String svg = IconLibrary.read(file);
+                MoreButtonConfig sample = new MoreButtonConfig();
+                sample.normalSvg = svg;
+                LinearLayout item = vertical(activity, 4);
+                item.addView(iconView(sample, 48, d), centeredMargin(0, d));
+                TextView name = text(activity, file.getName().replace(".svg", ""), 9, 0xFFB8C0C8);
+                name.setSingleLine(true);
+                name.setGravity(Gravity.CENTER);
+                item.addView(name);
+                item.setOnClickListener(v -> page.applyIcon(svg, file.getName(), pressed));
+                item.setOnLongClickListener(v -> {
+                    new android.app.AlertDialog.Builder(activity)
+                            .setMessage("حذف «" + file.getName() + "» من المكتبة؟")
+                            .setPositiveButton(R.string.delete, (dialog, which) -> {
+                                if (file.delete()) showIconPicker(page, pressed);
+                            })
+                            .setNegativeButton(R.string.cancel, null)
+                            .show();
+                    return true;
+                });
+                row.addView(item, weighted());
+            }
+            for (int i = files.size() % columns; i > 0 && i < columns; i++) row.addView(new View(activity), weighted());
+            if (files.isEmpty()) grid.addView(text(activity, "المكتبة فاضية، استورد أيقونات.", 13, 0xFF9FA7AE));
+            scroll.addView(grid);
+            root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+            replace(root);
         }
 
         private ImageView iconView(MoreButtonConfig cfg, int sizeDp, float d) {
@@ -408,48 +566,6 @@ public final class MoreButtonsEditor {
             return true;
         }
 
-        private void duplicate(MoreButtonConfig source, float d) {
-            if (limitReached()) return;
-            MoreButtonConfig copy = source.copy();
-            copy.id = java.util.UUID.randomUUID().toString();
-            // The copy gets its own icon files.
-            copy.normalSvgFile = "";
-            copy.pressedSvgFile = "";
-            if (!manager.saveButton(copy)) {
-                Toast.makeText(activity, R.string.more_buttons_save_failed, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            InbuiltModManager inbuilt = InbuiltModManager.getInstance(activity);
-            String from = source.overlayKey();
-            String to = copy.overlayKey();
-            inbuilt.setOverlayButtonSize(to, inbuilt.getOverlayButtonSize(from));
-            inbuilt.setOverlayOpacity(to, inbuilt.getOverlayOpacity(from));
-            inbuilt.setOverlayLocked(to, inbuilt.isOverlayLocked(from));
-            inbuilt.setOverlayShowEverywhere(to, inbuilt.isOverlayShowEverywhere(from));
-            int x = inbuilt.getOverlayPositionX(from, Integer.MIN_VALUE);
-            int y = inbuilt.getOverlayPositionY(from, Integer.MIN_VALUE);
-            if (x != Integer.MIN_VALUE && y != Integer.MIN_VALUE) {
-                int shift = Math.round(36 * d);
-                inbuilt.setOverlayPosition(to, x + shift, y + shift);
-            }
-            selectedId = copy.id;
-            refreshOverlays();
-            showMain();
-        }
-
-        private void confirmDelete(MoreButtonConfig cfg) {
-            new android.app.AlertDialog.Builder(activity)
-                    .setMessage("متأكد إنك بدك تحذف «" + cfg.name + "»؟")
-                    .setPositiveButton(R.string.delete, (dialog, which) -> {
-                        manager.deleteButton(cfg.id);
-                        InbuiltModManager.getInstance(activity).clearOverlaySettings(cfg.overlayKey());
-                        refreshOverlays();
-                        showMain();
-                    })
-                    .setNegativeButton(R.string.cancel, null)
-                    .show();
-        }
-
         /** Saves what a picker screen changed and returns to the main screen. */
         void showEditPage(EditPage page) {
             persist(page.working);
@@ -463,39 +579,10 @@ public final class MoreButtonsEditor {
             LinearLayout root = screenRoot(activity);
             root.addView(toolbar(activity.getString(R.string.more_buttons_choose_key), activity.getString(R.string.back), () -> showEditPage(page)));
 
-            LinearLayout keyboard = vertical(activity, 4);
-            // A physical keyboard stays left-to-right even in Arabic.
-            keyboard.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-
-            // Each key is "label:glfwCode:width"; an empty label is a gap. Every row is 23 units wide.
-            String[] rows = {
-                    "Esc:256:1 ::1 F1:290:1 F2:291:1 F3:292:1 F4:293:1 ::0.5 F5:294:1 F6:295:1 F7:296:1 F8:297:1 ::0.5 F9:298:1 F10:299:1 F11:300:1 F12:301:1 ::0.5 PrtSc:283:1 ScrLk:281:1 Pause:284:1 ::0.5 ::4",
-                    "`:96:1 1:49:1 2:50:1 3:51:1 4:52:1 5:53:1 6:54:1 7:55:1 8:56:1 9:57:1 0:48:1 -:45:1 =:61:1 ⌫:259:2 ::0.5 Ins:260:1 Home:268:1 PgUp:266:1 ::0.5 Num:282:1 /:331:1 *:332:1 -:333:1",
-                    "Tab:258:1.5 Q:81:1 W:87:1 E:69:1 R:82:1 T:84:1 Y:89:1 U:85:1 I:73:1 O:79:1 P:80:1 [:91:1 ]:93:1 \\:92:1.5 ::0.5 Del:261:1 End:269:1 PgDn:267:1 ::0.5 7:327:1 8:328:1 9:329:1 +:334:1",
-                    "Caps:280:1.75 A:65:1 S:83:1 D:68:1 F:70:1 G:71:1 H:72:1 J:74:1 K:75:1 L:76:1 ;:59:1 ':39:1 Enter:257:2.25 ::0.5 ::3 ::0.5 4:324:1 5:325:1 6:326:1 =:336:1",
-                    "Shift:340:2.25 Z:90:1 X:88:1 C:67:1 V:86:1 B:66:1 N:78:1 M:77:1 ,:44:1 .:46:1 /:47:1 Shift:344:2.75 ::0.5 ::1 ↑:265:1 ::1 ::0.5 1:321:1 2:322:1 3:323:1 Ent:335:1",
-                    "Ctrl:341:1.5 Win:343:1.25 Alt:342:1.25 Space:32:7 Alt:346:1.25 Menu:348:1.25 Ctrl:345:1.5 ::0.5 ←:263:1 ↓:264:1 →:262:1 ::0.5 0:320:2 .:330:1 ::1"
-            };
-            for (String rowSpec : rows) {
-                LinearLayout row = horizontal(activity);
-                row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-                for (String keySpec : rowSpec.split(" ")) {
-                    // Split from the right, because a label can itself be ':' or ';'.
-                    int widthAt = keySpec.lastIndexOf(':');
-                    int codeAt = keySpec.lastIndexOf(':', widthAt - 1);
-                    String label = keySpec.substring(0, codeAt);
-                    String code = keySpec.substring(codeAt + 1, widthAt);
-                    float width = Float.parseFloat(keySpec.substring(widthAt + 1));
-                    View key = label.isEmpty() ? new View(activity) : keyCap(page, label, Integer.parseInt(code), d);
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.MATCH_PARENT, width);
-                    int gap = Math.round(1.5f * d);
-                    params.setMargins(gap, gap, gap, gap);
-                    row.addView(key, params);
-                }
-                keyboard.addView(row, new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-            }
+            View keyboard = buildKeyboard(activity, page.working.keyCode, code -> {
+                page.working.keyCode = code;
+                showEditPage(page);
+            });
             root.addView(keyboard, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -503,22 +590,6 @@ public final class MoreButtonsEditor {
             root.addView(hardware);
             hardware.setOnClickListener(v -> showHardwareCapture(page));
             replace(root);
-        }
-
-        private View keyCap(EditPage page, String label, int glfwCode, float d) {
-            TextView key = text(activity, label, 12, Color.WHITE);
-            key.setGravity(Gravity.CENTER);
-            key.setSingleLine(true);
-            android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-            background.setCornerRadius(6 * d);
-            // The key that is currently assigned is highlighted.
-            background.setColor(page.working.keyCode == glfwCode ? 0xFF10B981 : 0xFF3C3C3C);
-            key.setBackground(background);
-            key.setOnClickListener(v -> {
-                page.working.keyCode = glfwCode;
-                showEditPage(page);
-            });
-            return key;
         }
 
         void showHardwareCapture(EditPage page) {
@@ -577,18 +648,7 @@ public final class MoreButtonsEditor {
         }
 
         private LinearLayout toolbar(String titleText, String backText, Runnable action) {
-            float d = density(activity);
-            LinearLayout bar = horizontal(activity);
-            bar.setPadding(Math.round(8 * d), Math.round(5 * d), Math.round(8 * d), Math.round(5 * d));
-            bar.setBackgroundColor(0xFF202428);
-            TextView title = text(activity, titleText, 18, Color.WHITE);
-            title.setGravity(Gravity.CENTER_VERTICAL);
-            bar.addView(title, weighted());
-            Button back = actionButton(activity, backText);
-            back.setOnClickListener(v -> action.run());
-            bar.addView(back, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            return bar;
+            return MoreButtonsEditor.toolbar(activity, titleText, backText, action);
         }
 
         private void replace(View view) {
@@ -598,6 +658,205 @@ public final class MoreButtonsEditor {
             requestFocus();
             bringToFront();
             applyImmersive(activity);
+        }
+    }
+
+    private static LinearLayout toolbar(Activity activity, String titleText, String backText, Runnable action) {
+        float d = density(activity);
+        LinearLayout bar = horizontal(activity);
+        bar.setPadding(Math.round(8 * d), Math.round(5 * d), Math.round(8 * d), Math.round(5 * d));
+        bar.setBackgroundColor(0xFF202428);
+        TextView title = text(activity, titleText, 18, Color.WHITE);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(title, weighted());
+        Button back = actionButton(activity, backText);
+        back.setOnClickListener(v -> action.run());
+        bar.addView(back, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return bar;
+    }
+
+    private static View buildKeyboard(Activity activity, int selectedCode, java.util.function.IntConsumer onPick) {
+        float d = density(activity);
+        LinearLayout keyboard = vertical(activity, 4);
+        // A physical keyboard stays left-to-right even in Arabic.
+        keyboard.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+
+        // Each key is "label:glfwCode:width"; an empty label is a gap. Every row is 23 units wide.
+        String[] rows = {
+                "Esc:256:1 ::1 F1:290:1 F2:291:1 F3:292:1 F4:293:1 ::0.5 F5:294:1 F6:295:1 F7:296:1 F8:297:1 ::0.5 F9:298:1 F10:299:1 F11:300:1 F12:301:1 ::0.5 PrtSc:283:1 ScrLk:281:1 Pause:284:1 ::0.5 ::4",
+                "`:96:1 1:49:1 2:50:1 3:51:1 4:52:1 5:53:1 6:54:1 7:55:1 8:56:1 9:57:1 0:48:1 -:45:1 =:61:1 ⌫:259:2 ::0.5 Ins:260:1 Home:268:1 PgUp:266:1 ::0.5 Num:282:1 /:331:1 *:332:1 -:333:1",
+                "Tab:258:1.5 Q:81:1 W:87:1 E:69:1 R:82:1 T:84:1 Y:89:1 U:85:1 I:73:1 O:79:1 P:80:1 [:91:1 ]:93:1 \\:92:1.5 ::0.5 Del:261:1 End:269:1 PgDn:267:1 ::0.5 7:327:1 8:328:1 9:329:1 +:334:1",
+                "Caps:280:1.75 A:65:1 S:83:1 D:68:1 F:70:1 G:71:1 H:72:1 J:74:1 K:75:1 L:76:1 ;:59:1 ':39:1 Enter:257:2.25 ::0.5 ::3 ::0.5 4:324:1 5:325:1 6:326:1 =:336:1",
+                "Shift:340:2.25 Z:90:1 X:88:1 C:67:1 V:86:1 B:66:1 N:78:1 M:77:1 ,:44:1 .:46:1 /:47:1 Shift:344:2.75 ::0.5 ::1 ↑:265:1 ::1 ::0.5 1:321:1 2:322:1 3:323:1 Ent:335:1",
+                "Ctrl:341:1.5 Win:343:1.25 Alt:342:1.25 Space:32:7 Alt:346:1.25 Menu:348:1.25 Ctrl:345:1.5 ::0.5 ←:263:1 ↓:264:1 →:262:1 ::0.5 0:320:2 .:330:1 ::1"
+        };
+        for (String rowSpec : rows) {
+            LinearLayout row = horizontal(activity);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            for (String keySpec : rowSpec.split(" ")) {
+                // Split from the right, because a label can itself be ':' or ';'.
+                int widthAt = keySpec.lastIndexOf(':');
+                int codeAt = keySpec.lastIndexOf(':', widthAt - 1);
+                String label = keySpec.substring(0, codeAt);
+                String code = keySpec.substring(codeAt + 1, widthAt);
+                float width = Float.parseFloat(keySpec.substring(widthAt + 1));
+                View key = label.isEmpty() ? new View(activity) : keyCap(activity, label, Integer.parseInt(code), selectedCode, onPick, d);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.MATCH_PARENT, width);
+                int gap = Math.round(1.5f * d);
+                params.setMargins(gap, gap, gap, gap);
+                row.addView(key, params);
+            }
+            keyboard.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
+        return keyboard;
+    }
+
+    private static View keyCap(Activity activity, String label, int glfwCode, int selectedCode,
+                               java.util.function.IntConsumer onPick, float d) {
+        TextView key = text(activity, label, 12, Color.WHITE);
+        key.setGravity(Gravity.CENTER);
+        key.setSingleLine(true);
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setCornerRadius(6 * d);
+        background.setColor(selectedCode == glfwCode ? 0xFF10B981 : 0xFF3C3C3C);
+        key.setBackground(background);
+        key.setOnClickListener(v -> onPick.accept(glfwCode));
+        return key;
+    }
+
+    private static Button compact(Button button, float d) {
+        button.setMinHeight(0);
+        button.setMinimumHeight(Math.round(36 * d));
+        button.setPadding(Math.round(6 * d), 0, Math.round(6 * d), 0);
+        button.setTextSize(12);
+        return button;
+    }
+
+    /** The launcher's own folder of imported SVG icons. */
+    private static final class IconLibrary {
+        private static java.io.File folder(Activity activity) {
+            java.io.File folder = new java.io.File(activity.getFilesDir(), "more_button_icons");
+            folder.mkdirs();
+            return folder;
+        }
+
+        static List<java.io.File> list(Activity activity) {
+            java.io.File[] files = folder(activity).listFiles((dir, name) -> name.endsWith(".svg"));
+            List<java.io.File> result = new ArrayList<>();
+            if (files != null) java.util.Collections.addAll(result, files);
+            java.util.Collections.sort(result);
+            return result;
+        }
+
+        static String read(java.io.File file) {
+            try {
+                return new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        /** Adds an icon once; a different icon with a taken name gets a number. */
+        static void add(Activity activity, String name, String svg) {
+            if (svg == null || svg.isEmpty()) return;
+            for (java.io.File file : list(activity)) {
+                if (read(file).equals(svg)) return;
+            }
+            String base = (name == null || name.isEmpty() ? "icon" : name)
+                    .replaceAll("(?i)\\.svg$", "").replaceAll("[\\\\/:*?\"<>|]", "_");
+            java.io.File target = new java.io.File(folder(activity), base + ".svg");
+            for (int i = 2; target.exists(); i++) target = new java.io.File(folder(activity), base + "-" + i + ".svg");
+            try {
+                java.nio.file.Files.write(target.toPath(), svg.getBytes(StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                Toast.makeText(activity, R.string.more_buttons_save_failed, Toast.LENGTH_SHORT).show();
+            }
+        }
+
+        static void addIconsInUse(Activity activity, List<MoreButtonConfig> buttons) {
+            for (MoreButtonConfig config : buttons) {
+                add(activity, config.normalSvgName, config.normalSvg);
+                add(activity, config.pressedSvgName, config.pressedSvg);
+            }
+        }
+
+        static void importFrom(Activity activity, Intent data) {
+            List<Uri> uris = new ArrayList<>();
+            if (data.getClipData() != null) {
+                for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            int failed = 0;
+            for (Uri uri : uris) {
+                try {
+                    String svg = new String(readLimited(activity, uri, MoreButtonsManager.MAX_SVG_BYTES), StandardCharsets.UTF_8);
+                    if (MoreButtonsManager.looksLikeSvg(svg)) add(activity, displayName(activity, uri), svg);
+                    else failed++;
+                } catch (Exception e) {
+                    failed++;
+                }
+            }
+            if (failed > 0) Toast.makeText(activity, "ما انستوردت " + failed + " ملفات (مش SVG أو كبيرة)", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Small line drawings for the card actions. */
+    private static final class GlyphView extends View {
+        static final int EYE = 0;
+        static final int EYE_OFF = 1;
+        static final int COPY = 2;
+        static final int TRASH = 3;
+        private final int type;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        GlyphView(android.content.Context context, int type) {
+            super(context);
+            this.type = type;
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            float u = Math.min(getWidth(), getHeight()) * 0.62f / 24f;
+            canvas.translate((getWidth() - 24 * u) / 2f, (getHeight() - 24 * u) / 2f);
+            canvas.scale(u, u);
+            paint.setStrokeWidth(2f);
+            paint.setColor(type == TRASH ? 0xFFFF6B6B : type == EYE_OFF ? 0xFF7A828A : 0xFFD6DADF);
+            android.graphics.Path path = new android.graphics.Path();
+            if (type == EYE || type == EYE_OFF) {
+                path.moveTo(2, 12);
+                path.quadTo(12, 1, 22, 12);
+                path.quadTo(12, 23, 2, 12);
+                canvas.drawPath(path, paint);
+                canvas.drawCircle(12, 12, 3, paint);
+                if (type == EYE_OFF) canvas.drawLine(4, 3, 20, 21, paint);
+            } else if (type == COPY) {
+                canvas.drawRoundRect(8, 8, 21, 21, 2, 2, paint);
+                path.moveTo(16, 4);
+                path.lineTo(5, 4);
+                path.lineTo(4, 5);
+                path.lineTo(4, 16);
+                canvas.drawPath(path, paint);
+            } else {
+                canvas.drawLine(4, 7, 20, 7, paint);
+                path.moveTo(9, 7);
+                path.lineTo(10, 3);
+                path.lineTo(14, 3);
+                path.lineTo(15, 7);
+                path.moveTo(6, 7);
+                path.lineTo(7, 21);
+                path.lineTo(17, 21);
+                path.lineTo(18, 7);
+                canvas.drawPath(path, paint);
+                canvas.drawLine(10, 11, 10, 17, paint);
+                canvas.drawLine(14, 11, 14, 17, paint);
+            }
         }
     }
 
@@ -636,29 +895,32 @@ public final class MoreButtonsEditor {
             });
 
             Button keyButton = actionButton(activity, "المفتاح: " + keyName(activity, working.keyCode));
-            panel.addView(keyButton);
+            panel.addView(compact(keyButton, d));
             keyButton.setOnClickListener(v -> host.showKeyPicker(this));
 
             Button normalPick = actionButton(activity, "الأيقونة: " + svgName(activity, working.normalSvgName));
-            panel.addView(normalPick);
-            normalPick.setOnClickListener(v -> pickSvg(false));
+            LinearLayout iconRow = horizontal(activity);
+            iconRow.addView(compact(normalPick, d), weighted());
+            panel.addView(iconRow);
+            normalPick.setOnClickListener(v -> host.showIconPicker(this, false));
             Button pressedPick = actionButton(activity, "أيقونة الضغط: " + svgName(activity, working.pressedSvgName));
-            panel.addView(pressedPick);
-            pressedPick.setOnClickListener(v -> pickSvg(true));
+            iconRow.addView(compact(pressedPick, d), weighted());
+            pressedPick.setOnClickListener(v -> host.showIconPicker(this, true));
 
             panel.addView(sectionLabel(activity, "نوع الزر", d));
-            int mode = working.repeatMs > 0 ? 2 : working.burstCount > 1 ? 3
+            int mode = working.repeatMs > 0 ? 2 : working.holdRepeatMs > 0 ? 3 : working.burstCount > 1 ? 4
                     : (working.keepHeld || working.toggle) ? 1 : 0;
-            String[] names = {"عادي", "يبقى مكبوسًا", "تكرار تلقائي", "عدة نقرات بكبسة"};
+            String[] names = {"عادي", "يبقى مكبوسًا", "تكرار تلقائي", "تكرار أثناء الضغط", "عدة نقرات بكبسة"};
             Button type = actionButton(activity, names[mode] + " ▾");
-            panel.addView(type);
+            panel.addView(compact(type, d));
             type.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
                     .setItems(names, (dialog, chosen) -> {
                         if (chosen == mode) return;
                         working.toggle = false;
                         working.keepHeld = chosen == 1;
                         working.repeatMs = chosen == 2 ? 1000 : 0;
-                        working.burstCount = chosen == 3 ? 4 : 0;
+                        working.holdRepeatMs = chosen == 3 ? 100 : 0;
+                        working.burstCount = chosen == 4 ? 4 : 0;
                         host.showEditPage(this);
                     })
                     .show());
@@ -670,6 +932,12 @@ public final class MoreButtonsEditor {
                 }, d);
             }
             if (mode == 3) {
+                host.addTimeField(panel, "وأنت كابس: كبسة كل", working.holdRepeatMs, ms -> {
+                    working.holdRepeatMs = ms;
+                    host.persist(working);
+                }, d);
+            }
+            if (mode == 4) {
                 EditText count = host.numberField(panel, "عدد النقرات (من 2 إلى 50)",
                         String.valueOf(working.burstCount), android.text.InputType.TYPE_CLASS_NUMBER, d);
                 host.onText(count, value -> {
@@ -723,53 +991,21 @@ public final class MoreButtonsEditor {
             if (nameInput != null) working.name = nameInput.getText().toString();
         }
 
-        void acceptSvg(Uri uri, boolean pressed) {
-            try {
-                int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
-                try { activity.getContentResolver().takePersistableUriPermission(uri, flags); } catch (Exception ignored) {}
-                byte[] bytes = readLimited(activity, uri, MoreButtonsManager.MAX_SVG_BYTES);
-                String svg = new String(bytes, StandardCharsets.UTF_8);
-                if (!MoreButtonsManager.looksLikeSvg(svg)) {
-                    Toast.makeText(activity, R.string.more_buttons_invalid_svg, Toast.LENGTH_LONG).show();
-                    return;
-                }
-                String name = displayName(activity, uri);
-                if (pressed) {
-                    working.pressedSvg = svg;
-                    working.pressedSvgName = name;
-                } else {
-                    working.normalSvg = svg;
-                    working.normalSvgName = name;
-                }
-                host.showEditPage(this);
-                applyImmersive(activity);
-            } catch (Exception e) {
-                if (e instanceof IllegalArgumentException) {
-                    Toast.makeText(activity, R.string.more_buttons_svg_too_large, Toast.LENGTH_LONG).show();
-                } else if (e instanceof IllegalStateException) {
-                    Toast.makeText(activity, R.string.more_buttons_cannot_open_file, Toast.LENGTH_LONG).show();
-                } else {
-                    Toast.makeText(activity, R.string.more_buttons_svg_read_failed, Toast.LENGTH_LONG).show();
-                }
+        void applyIcon(String svg, String name, boolean pressed) {
+            if (pressed) {
+                working.pressedSvg = svg;
+                working.pressedSvgName = name;
+            } else {
+                working.normalSvg = svg;
+                working.normalSvgName = name;
             }
+            host.showEditPage(this);
         }
 
         void dispose() {
             nameInput = null;
         }
 
-        private void pickSvg(boolean pressed) {
-            syncName();
-            pendingSession = new WeakReference<>(this);
-            pendingPressedSvg = pressed;
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("image/svg+xml");
-            intent.putExtra(Intent.EXTRA_MIME_TYPES,
-                    new String[]{"image/svg+xml", "text/xml", "application/xml", "text/plain"});
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-            activity.startActivityForResult(intent, REQUEST_SVG);
-        }
 
     }
 

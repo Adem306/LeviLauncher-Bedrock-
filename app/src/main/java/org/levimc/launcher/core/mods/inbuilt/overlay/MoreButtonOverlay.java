@@ -68,6 +68,14 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
             return;
         }
 
+        if (config.holdRepeatMs > 0) {
+            stopPulses();
+            active = true;
+            startRepeat();
+            updateVisual();
+            return;
+        }
+
         if (config.burstCount > 1) {
             if (active) return;
             active = true;
@@ -100,6 +108,12 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
 
     @Override
     protected void onButtonPressEnd() {
+        if (config.repeatMs <= 0 && config.holdRepeatMs > 0) {
+            active = false;
+            stopPulses();
+            updateVisual();
+            return;
+        }
         if (isPulseMode() || config.keepHeld || config.toggle || !keyDown) return;
         sendMappedInput(config.keyCode, false);
         keyDown = false;
@@ -130,7 +144,7 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
     }
 
     private boolean isPulseMode() {
-        return config.repeatMs > 0 || config.burstCount > 1;
+        return config.repeatMs > 0 || config.holdRepeatMs > 0 || config.burstCount > 1;
     }
 
     private void startRepeat() {
@@ -140,7 +154,8 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
 
     /** Alternates key down and key up until the taps run out. */
     private void pulseStep() {
-        long period = config.repeatMs > 0 ? config.repeatMs : config.burstGapMs;
+        long period = config.repeatMs > 0 ? config.repeatMs
+                : config.holdRepeatMs > 0 ? config.holdRepeatMs : config.burstGapMs;
         long downTime = Math.min(40L, period / 2);
         if (!keyDown) {
             keyDown = true;
@@ -205,7 +220,7 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
             if ((keyDown || active)
                     && (latest.keyCode != config.keyCode || latest.toggle != config.toggle
                     || latest.keepHeld != config.keepHeld || latest.repeatMs != config.repeatMs
-                    || latest.burstCount != config.burstCount)
+                    || latest.burstCount != config.burstCount || latest.holdRepeatMs != config.holdRepeatMs)
                     && MoreButtonConfig.isSupportedMapping(config.keyCode)) {
                 heldHandler.removeCallbacks(pulse);
                 sendMappedInput(config.keyCode, false);
@@ -217,6 +232,13 @@ public final class MoreButtonOverlay extends BaseOverlayButton {
             updateVisual();
         }
         super.applyConfigurationChanges();
+    }
+
+    /** In the HUD editor a disabled button is tinted red. */
+    @Override
+    protected int hudEditorColor(boolean selected) {
+        if (!config.visible) return selected ? 0xCCFF3B30 : 0x77FF3B30;
+        return super.hudEditorColor(selected);
     }
 
     private void sendMappedInput(int mappingCode, boolean down) {
