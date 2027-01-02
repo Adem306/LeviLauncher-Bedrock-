@@ -133,7 +133,7 @@ object MinecraftRuntimePreparer {
 
         listener.onLog("Loading native libraries")
         loadMinecraftLibraries(gameManager, version, listener, trace)
-        FullbrightPatch.apply(context)
+        FullbrightPatch.apply(context, version)
         PreloaderInput.prepareRuntime()
         trace.milestone("Native runtime ready")
 
