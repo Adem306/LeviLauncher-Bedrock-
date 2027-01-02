@@ -12,6 +12,9 @@ endif()
 add_library(cxxglobal SHARED cxxglobal/cxxglobal.c)
 target_link_libraries(cxxglobal PRIVATE log dl)
 
+add_library(levifullbright SHARED fullbright/fullbright.c)
+target_link_libraries(levifullbright PRIVATE dl)
+
 add_subdirectory(preloader)
 add_subdirectory(libHttpClient/Build/libHttpClient.Android)
 add_subdirectory(worldtools)
