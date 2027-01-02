@@ -566,6 +566,8 @@ public class SettingsActivity extends BaseActivity {
             } catch (Throwable ignored) {}
         });
 
+        org.levimc.launcher.core.minecraft.FullbrightPatch.addSettings(this, (android.view.View) switchLogcat.getParent());
+
         SwitchMaterial switchForegroundService = findViewById(R.id.switch_foreground_service);
         switchForegroundService.setChecked(fs.isForegroundServiceEnabled());
         switchForegroundService.setOnCheckedChangeListener((btn, checked) -> fs.setForegroundServiceEnabled(checked));
